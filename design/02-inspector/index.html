@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>Switchly · Инспектор · 02</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#22232b;color:#f7f7fb;font:15px/1.4 "Segoe UI",sans-serif;color-scheme:dark}
+button,input{font:inherit;color:inherit;border:0;padding:0;background:none}
+button{cursor:pointer}
+button:disabled{cursor:default}
+button:focus-visible,input:focus-visible{outline:2px solid #bba7ff;outline-offset:3px}
+button:enabled:hover{background-color:#ffffff13}
+svg{display:block;flex:none}
+.wrap{width:min(100%,1256px);padding:18px 12px;margin:auto}
+header,nav,.row,.brand,.win,.seg,.action,.identity,.stat,.tool,.group,.item,.check,.rail>*,.zoom,.bottom,.tag,.setting{display:flex;align-items:center}
+.row{gap:10px}
+.grow{flex:1}
+header{gap:14px;flex-wrap:wrap;margin:0 0 16px;justify-content:space-between}
+header b{font-size:17px}
+header span,footer{color:#b6b8c7;font-size:14px}
+nav{flex-wrap:wrap;gap:3px;background:#17181e;border-radius:11px;padding:4px}
+nav button{padding:8px 15px;font-weight:600;border-radius:8px;font-size:14px;color:#c1c2ce}
+nav button[aria-pressed=true]{background:#434551;color:white}
+footer{padding-top:16px;line-height:1.6}
+#viewport{border-radius:18px;overflow:hidden}
+#board{--green:#80e6c3;--purple:#c1a7ff;--dim:#abb0bf;--line:#343640;--soft:#272931;--base:#1e1f25;
+width:1232px;height:764px;transform-origin:top left;background:radial-gradient(ellipse at 15% 5%,#464356,transparent 64%),linear-gradient(143deg,#333541,#272b32 60%,#30403f);display:grid;place-items:center}
+.window{position:relative;overflow:hidden;width:1148px;border-radius:15px;background:var(--base);box-shadow:0 25px 56px -10px #06061285,0 0 0 1px #ffffff1c}
+.bar{height:82px;border-bottom:1px solid var(--line);display:grid;align-items:center;grid-template-columns:165px 206px auto 1fr 138px;padding:0 22px}
+.brand{gap:10px;font-size:20px;font-weight:700;letter-spacing:-.7px}
+.win{justify-content:flex-end;gap:29px;color:#d1d2dd}
+.identity{justify-content:flex-start;gap:11px;text-align:left;border-radius:9px;width:195px;padding:7px 10px}
+.idBlock{border-left:1px solid #393b45;padding-left:10px;margin-left:-11px}
+.identity svg{color:var(--dim)}
+.identity small{display:block;margin-bottom:1px;color:var(--dim);font-size:12px}
+.cut{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:147px}
+.identity b{font-size:16px}
+.seg{background:#121318;border:1px solid #353740;padding:4px;gap:3px;border-radius:11px}
+.seg button,.action{display:flex;align-items:center;justify-content:center;gap:9px;height:36px;padding:0 16px;color:#b7bac9;font-size:14px;font-weight:600;border-radius:7px}
+.roles button{width:112px}
+.roles button.on{background:#243f39;color:#94f0d1;box-shadow:inset 0 0 0 1px #3d635a}
+.roles button:disabled{cursor:help;color:#999dad}
+.stat{justify-content:end;gap:10px;font-size:14px;color:#d4d7e0}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--dot,#9095a6);box-shadow:0 0 0 4px color-mix(in srgb,var(--dot,#9095a6) 10%,transparent)}
+.action{height:40px;padding:0 16px;color:#f6f6fb;background:#30313b;border:1px solid #474952;border-radius:9px}
+.action.start{background:var(--green);color:#142e28;border-color:transparent}
+.action.start:enabled:hover{background:#a3f5d9}
+.action:disabled{opacity:.45}
+.action.stop{margin-left:8px}
+.stat .start{margin-left:8px}
+main{display:flex;height:546px}
+.rail{width:66px;display:flex;flex-direction:column;padding:17px 0;gap:12px;align-items:center;background:#191a20;border-right:1px solid var(--line);color:var(--dim)}
+.rail>*{width:42px;height:42px;justify-content:center;border-radius:10px}
+.rail .current{background:#28403a;color:var(--green)}
+.editor{background:#131419;flex:1;display:flex;flex-direction:column}
+.tool{gap:16px;height:74px;padding:0 25px;border-bottom:1px solid #2b2c35;background:#191a20}
+h2,h3,p{margin:0}
+h2{font-size:20px;letter-spacing:-.55px;line-height:1.3}
+h3{font-size:15px;font-weight:600}
+.dim{color:var(--dim)}
+.tool .seg{background:#23242c;padding:3px;border-radius:9px;border:none}
+.tool .seg button{height:33px}
+.tool .seg button.on{background:#40424e;color:white}
+.tool .dim{font-size:13px;gap:7px}
+.canvas{position:relative;flex:1;display:flex;align-items:center;justify-content:center;background:radial-gradient(#373944 1px,transparent 1px) 0 0/20px 20px}
+.info{position:absolute;top:22px;left:25px;color:#c5c9d5;font-size:14px}
+.info b{font-weight:600}
+.map{display:flex;align-items:flex-end;gap:19px;padding-bottom:48px}
+.local{--color:var(--green)}
+.peer{--color:var(--purple)}
+.screen{position:relative;width:224px;flex:none}
+.screen.small{width:196px}
+.panel{aspect-ratio:1.69;position:relative;border-radius:9px;border:4px solid #252730;box-shadow:0 0 0 1px color-mix(in srgb,var(--color) 65%,#17191e),0 12px 24px -15px color-mix(in srgb,var(--color) 45%,transparent);overflow:hidden;isolation:isolate}
+.art{position:absolute;inset:0;z-index:-1;width:100%;height:100%}
+.letter{position:absolute;top:9px;left:15px;font-size:30px;font-weight:650;text-shadow:0 1px 5px #0003}
+.pointer{position:absolute;left:50%;top:42%;filter:drop-shadow(1px 3px 4px #11122a60)}
+.stand{width:32px;height:19px;margin:auto;background:linear-gradient(#3b3c49,#757887);position:relative}
+.stand:after{content:"";width:80px;height:5px;bottom:0;border-radius:4px;position:absolute;left:-24px;background:#838591}
+.group{position:absolute;top:calc(100% + 17px);flex-direction:column;gap:14px;color:var(--color);font-weight:600}
+.bracket{width:100%;height:9px;border:1.5px solid currentColor;border-top:none;border-radius:0 0 6px 6px;position:relative}
+.bracket:after{content:"";position:absolute;left:1%;bottom:-1px;height:2px;width:98%;background:currentColor;box-shadow:0 0 14px 1px color-mix(in srgb,var(--color) 55%,transparent);border-radius:5px}
+.group .dim{font-weight:400;font-size:14px}
+.group .row{gap:7px}
+.group .cut{max-width:130px}
+.zoom{position:absolute;left:23px;bottom:23px;gap:14px;background:#23252d;border:1px solid #393c47;font-size:13px;padding:0 12px;height:36px;border-radius:8px}
+.hint{position:absolute;right:26px;bottom:30px;font-size:14px}
+aside{width:304px;border-left:1px solid var(--line);padding:22px}
+aside h2{font-size:18px;margin-bottom:21px}
+.part{border-bottom:1px solid var(--line);padding-bottom:15px;margin-bottom:18px}
+.machine{color:var(--color);gap:9px;margin-bottom:10px}
+.machine .dim{font-size:13px}
+.item{height:42px;gap:10px;font-size:14px;padding:0 10px;color:#e1e3ec;border-radius:8px;margin:3px 0}
+.item.off{color:var(--dim)}
+.item.off small{font-size:12px}
+.item:not(.off){background:#272931}
+.item svg{color:var(--color)}
+.item.off svg{color:var(--dim)}
+.check{justify-content:center;width:17px;height:17px;border-radius:5px;border:1px solid #75798b}
+.item:not(.off) .check{background:var(--color);border:none}
+.check svg{color:#191a1f}
+.setting{height:40px;border-radius:8px;background:#292b33;border:1px solid #3f414b;font-size:14px;padding:0 12px;justify-content:space-between;margin:10px 0}
+aside p{color:var(--dim);font-size:13px;line-height:1.55}
+.bottom{height:48px;gap:10px;padding:0 23px;border-top:1px solid var(--line);font-size:13px;color:#c8cbd5}
+.divider{height:18px;border-left:1px solid #424450;margin:0 11px}
+
+.clientmap{padding-bottom:38px;gap:0}
+.clientmap .screen{width:207px}
+.clientmap .group{width:100%;gap:12px}
+.bridge{width:201px;color:var(--dim);height:144px;display:flex;align-items:center;justify-content:center;gap:8px;padding:0 12px}
+.bridge:before,.bridge:after{content:"";flex:1;border-top:2px dashed #616572}
+.bridge.active{color:var(--green)}
+.bridge.active:before,.bridge.active:after{border-color:var(--green);border-top-style:solid}
+.explain{position:absolute;bottom:28px;text-align:center;max-width:640px;font-size:14px;color:#c9ccd6}
+input{width:100%;background:#15161b;border:1px solid #4a4d59;border-radius:8px;height:42px;padding:0 12px;font-size:15px}
+input:disabled{color:#bec1ce}
+aside label{font-weight:600;font-size:14px}
+aside input{margin:9px 0}
+aside .peerChoice{display:flex;align-items:center;width:100%;gap:10px;text-align:left;margin:10px 0 15px;background:#292b33;padding:12px;border-radius:9px}
+.peerChoice small{display:block;color:var(--dim)}
+.peerChoice svg{color:var(--purple)}
+.cover{position:absolute;inset:0;background:#07081290;z-index:2;display:flex;align-items:flex-start;padding:74px 0 0 175px}
+.cover[hidden]{display:none}
+form{width:387px;background:#25262e;padding:22px;border-radius:14px;box-shadow:0 18px 50px #0007,0 0 0 1px #474952}
+form h2{margin-bottom:18px}
+form label{font-size:14px}
+form input{margin:9px 0 13px}
+form p{font-size:14px;color:#c9cbd6;margin-bottom:21px}
+.tag{gap:7px}
+.tip{position:absolute;left:370px;top:69px;padding:10px 14px;border-radius:8px;background:#3d3f4b;box-shadow:0 5px 16px #0006;font-size:14px;z-index:1}
+.tip[hidden]{display:none}
+@media(max-width:800px){.wrap{padding:10px 4px}nav button{padding:6px 9px;font-size:12px}}
+</style>
+<div class="wrap">
+<header><div class="row"><b>Switchly</b><span>Макет 02 · Инспектор</span></div>
+<nav id="cases" aria-label="Состояния макета">
+<button>Хост работает</button><button>До запуска</button><button>Клиент</button><button>Ожидание</button><button>Подключено</button><button>Имя устройства</button>
+</nav></header>
+<div id="viewport"><div id="board"><div class="window">
+<div id="view"></div>
+<div id="tip" class="tip" role="status" hidden>Чтобы сменить роль, сначала остановите текущую.</div>
+<div id="cover" class="cover" hidden>
+<form role="dialog" aria-labelledby="editTitle" aria-modal="true">
+<h2 id="editTitle">Имя устройства</h2>
+<label for="alias">Как вас видят в Switchly</label>
+<input id="alias" autocomplete="off" spellcheck="false" required>
+<p>Другие устройства смогут найти вас по этому имени. Имя компьютера в Windows останется прежним.</p>
+<div class="row"><div class="grow"></div><button id="cancel" type="button" class="action">Отмена</button><button class="action start" id="save">Сохранить</button></div>
+</form>
+</div>
+</div></div></div>
+<footer>В макете можно менять имя, роль и пресет, указывать хост, запускать и останавливать сеанс. Остальные элементы статичны.<br>Состояния связи смоделированы. Данные хранятся только до перезагрузки страницы.</footer>
+</div>
+<script>
+const paths={
+  play:'M6 4L20 12L6 20Z',
+  host:'M4 4H20V11H4ZM4 14H20V21H4ZM7 7.5H8M7 17.5H8',
+  client:'M4 4H20V16H4ZM12 16V20M8 20H16M9 10H15M12 7L15 10L12 13',
+  link:'M9 7L12 4A5 5 0 0 1 20 12L17 15M15 17L12 20A5 5 0 0 1 4 12L7 9M8 16L16 8',
+  radio:'M8 7Q3 12 8 17M16 7Q21 12 16 17M5 4Q-3 12 5 20M19 4Q27 12 19 20M14 12A2 2 0 1 1 10 12A2 2 0 1 1 14 12',
+
+  screen:'M4 4H20Q22 4 22 6V16H2V6Q2 4 4 4M12 16V20M8 20H16',
+  screens:'M3 4H16V14H3ZM7 18H10M9 14V18M16 9H22V19H13V14',
+  cog:'M10 2H14L15 5L17 6L20 5L22 9L20 11V13L22 15L20 19L17 18L15 19L14 22H10L9 19L7 18L4 19L2 15L4 13V11L2 9L4 5L7 6L9 5ZM15.5 12A3.5 3.5 0 1 0 8.5 12A3.5 3.5 0 1 0 15.5 12',
+  clip:'M8 5H5V21H19V5H16M9 3H15V7H9ZM9 12H15M9 16H13',
+  updown:'M3 8H20L16 4M21 16H4L8 20',
+  minus:'M5 12H19',plus:'M5 12H19M12 5V19',close:'M5 5L19 19M5 19L19 5',max:'M5 5H19V19H5Z',
+  fit:'M3 9V4H9M15 4H21V9M3 15V20H9M21 15V20H15',
+  work:'M3 7H21V20H3ZM8 7V4H16V7M3 11Q12 15 21 11M12 12V14',
+  game:'M9 6H15C19 5 21 8 22 16C22 20 19 20 16 16H8C5 20 2 20 2 16C3 8 5 5 9 6ZM6 11H10M8 9V13M15 12H15.3M18 10H18.3',
+  edit:'M4 16L17 3L21 7L8 20L3 21ZM14 6L18 10',
+  hide:'M3 3L21 21M10 5Q17 4 22 12L19 16M6 7L2 12Q7 21 16 18M10 10A3 3 0 0 0 14 14',
+  move:'M12 2V22M2 12H22M9 5L12 2L15 5M9 19L12 22L15 19M5 9L2 12L5 15M19 9L22 12L19 15',
+  down:'M6 9L12 15L18 9',right:'M9 6L15 12L9 18',check:'M5 12L10 17L20 7',
+  cursor:'M5 3L21 13L14 14L10 21Z',stop:'M6 6H18V18H6Z',shield:'M12 2L21 6V11Q21 18 12 22Q3 18 3 11V6ZM8 12L11 15L16 10',
+  moon:'M20 15A9 9 0 0 1 9 3A9 9 0 1 0 20 15Z',
+  key:'M2 5H22V19H2ZM6 9H6.1M10 9H10.1M14 9H14.1M18 9H18.1M6 12H6.1M10 12H10.1M14 12H14.1M18 12H18.1M8 15H16'
+}
+const i=(name,w=18,fill='none')=>`<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="${fill}" stroke="currentColor" stroke-width="${name==='check'?2.5:1.7}" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${paths[name]}"/></svg>`
+const logo=color=>`<div class="brand"><svg width="31" height="31" viewBox="0 0 32 32" fill="none" stroke="${color}" stroke-width="4.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15V12Q4 8 8 8H25L20 3M28 17V20Q28 24 24 24H7L12 29"/></svg>Switchly</div>`
+const win=`<div class="win">${i('minus',16)}${i('max',16)}${i('close',16)}</div>`
+const pointer=`<svg class="pointer" width="31" height="35" viewBox="0 0 32 36"><path d="M4 3L28 19L17 20L11 31Z" fill="white" stroke="#252939" stroke-width="1.8" stroke-linejoin="round"/></svg>`
+const svg=body=>`<svg class="art" viewBox="0 0 300 180" preserveAspectRatio="none" aria-hidden="true">${body}</svg>`
+function landscape(n,host){
+ const colors=host?['#15444f','#8fead0','#dcffdf','#53b3a4','#248982','#15625f','#0c3d43']:['#483675','#ceabff','#ffe2ff','#9470cc','#7754ac','#573e8a','#33285e']
+ const gradient=(id,start,end)=>`<linearGradient id="${id}${n}" x1="0" y1="0" x2=".35" y2="1"><stop stop-color="${colors[start]}"/><stop offset="1" stop-color="${colors[end]}"/></linearGradient>`
+ const mountains=[
+ 'M-10 97Q30 66 77 82T180 77T310 65',
+ 'M-10 100Q18 78 68 104T170 90T310 74',
+ 'M-10 74Q54 103 109 88T206 110T310 104'][n]
+ return svg(`<defs>${gradient('sky',0,1)}${gradient('near',4,6)}${gradient('middle',3,5)}</defs><rect width="300" height="180" fill="url(#sky${n})"/>
+ <circle cx="${[190,222,218][n]}" cy="${[68,54,55][n]}" r="${[28,23,21][n]}" fill="${colors[2]}"/>
+ <path d="${mountains}V190H-10Z" fill="${colors[3]}"/>
+ <g transform="${n===1?'translate(300) scale(-1 1)':''}">
+ <path d="M-5 101C60 58 80 131 164 111S261 68 308 95V190H-5Z" fill="url(#middle${n})"/>
+ <path d="M-5 99C51 86 126 164 211 117T309 111V190H-5Z" fill="${colors[5]}" opacity=".72"/>
+ <path d="M-5 150Q48 109 124 136T310 99V190H-5Z" fill="url(#near${n})"/>
+ <path d="M-5 167Q89 122 186 153T310 144V190H-5Z" fill="${colors[6]}" opacity=".64"/></g>`)
+}
+
+const $=selector=>document.querySelector(selector)
+const esc=value=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+let client=false,running=true,linked=true,game=false,alias='Дом',target='Студия',tipTimer
+const text=value=>`<span class="cut" title="${esc(value)}">${esc(value)}</span>`
+function header(){
+ const role=client?'клиента':'хост'
+ const status=running?(client?(linked?'Подключено':'Ожидание хоста'):'Хост работает'):'Остановлен'
+ return `<div class="bar">${logo('#80e6c3')}
+ <div class="idBlock"><button class="identity" id="identity" aria-label="Изменить имя устройства" title="Изменить имя в Switchly">
+ <span><small>Это устройство</small><b>${text(alias)}</b></span>${i('edit',16)}</button></div>
+ <div class="seg roles" aria-label="Роль устройства">${['Хост','Клиент'].map((label,k)=>`<button data-role="${k}" class="${client===!!k?'on':''}" aria-pressed="${client===!!k}" ${running&&client!==!!k?'aria-disabled="true" aria-describedby="tip"':''}>${i(k?'client':'host')}${label}</button>`).join('')}</div>
+ <div class="stat"><div class="dot" style="--dot:${running?linked?'var(--green)':'#f7c67b':'#9095a6'}"></div>${status}
+ <button id="run" class="action ${running?'stop':'start'}" ${client&&!running&&!target.trim()?'disabled':''}>${i(running?'stop':'play',16,'currentColor')}${running?'Остановить':'Запустить'} ${role}</button></div>${win}</div>`
+}
+function screens(){
+ const owners=[false,game,true]
+ return `<div class="map">${owners.map((local,n)=>{
+ const first=n===0||local!==owners[n-1]
+ const pair=local===owners[n+1]
+ const w=(n?224:196)+(pair?243:0)
+ return `<div class="screen ${n===0?'small':''} ${local?'local':'peer'}">
+ <div class="panel">${landscape(n,local)}<span class="letter">${'ABC'[n]}</span>${running&&n===1?pointer:''}</div>
+ <div class="stand"></div>
+ ${first?`<div class="group" style="width:${w}px"><div class="bracket"></div><div class="row">${i('screens',19)}${text(local?alias:'Студия')}<span class="dim">· ${local?'Хост':'Клиент'}</span></div></div>`:''}
+ </div>`
+ }).join('')}</div>`
+}
+function list(local){
+ return `<div class="part ${local?'local':'peer'}"><div class="machine row">${i('screens',20)}<strong>${text(local?alias:'Студия')}</strong><span class="grow"></span><span class="dim">${local?'Хост · Это устройство':'Клиент'}</span></div>
+ ${(local?['B','C']:['A','B']).map(c=>{
+ const on=c!=='B'||local===game
+ return `<div class="item ${on?'':'off'}">${i('screen',17)}Экран ${c}<span class="grow"></span>${on?'':'<small>Вне пресета</small>'}<div class="check">${on?i('check',14):''}</div></div>`
+ }).join('')}</div>`
+}
+function hostView(){
+ return `<div class="editor"><div class="tool"><h2>Схема экранов</h2>
+ <div class="seg">${['Работа','Игры'].map((label,k)=>`<button data-preset="${k}" aria-pressed="${game===!!k}" class="${game===!!k?'on':''}">${i(k?'game':'work',17)}${label}</button>`).join('')}</div>
+ ${i('plus',19)}<div class="grow"></div><div class="row dim">${i('check',16)}Сохранено</div></div>
+ <div class="canvas">
+ <div class="row info">${running?`${i('cursor',17)} Мышь и клавиатура → <b style="color:var(--${game?'green':'purple'})">${text(game?alias:'Студия')}</b> · B`:`${i('screens',18)} Предпросмотр · Схема начнёт действовать после подключения клиента`}</div>
+ ${screens()}
+ <div class="zoom">${i('minus',16)}100 %${i('plus',16)}${i('fit',15)}</div>
+ <div class="row dim hint">${i('move',17)} Перетащите экраны в нужном порядке</div>
+ </div></div>
+ <aside><h2>Экраны пресета</h2>${list(false)}${list(true)}
+ <h3>Без активных клиентов</h3>
+ <div class="setting">Правила Windows ${i('down',16)}</div>
+ <p>Курсор доступен на всех экранах этого устройства, включённых в Windows.</p></aside>`
+}
+function clientView(){
+ const machine=local=>`<div class="screen ${local?'local':'peer'}">
+ <div class="panel">${landscape(local?2:0,local)}${linked&&!local?pointer:''}</div><div class="stand"></div>
+ <div class="group"><div class="bracket"></div><div class="row">${local?text(alias):'<span id="targetName" class="cut">'+esc(target.trim()||'Не выбран')+'</span>'}<span class="dim">· ${local?'Клиент':'Хост'}</span></div></div></div>`
+ return `<div class="editor"><div class="tool"><h2>Подключение к хосту</h2><div class="grow"></div>
+ <div class="row dim">${i('client',17)}Режим клиента</div></div>
+ <div class="canvas">
+ <div class="row info">${i(running?linked?'link':'radio':'cursor')}${running?linked?'Соединение установлено':'Клиент запущен · Ожидание в фоне':'Клиент остановлен · Локальное управление'}</div>
+ <div class="map clientmap">${machine(false)}<div class="bridge ${linked?'active':''}">${i(linked?'link':running?'radio':'updown',25)}</div>${machine(true)}</div>
+ <div class="explain">${running?linked?'Мышь и клавиатура хоста управляют этим устройством при переходе курсора.':'Пока хост недоступен, вы можете работать как обычно. Клиент продолжит ждать в фоне.':'Укажите имя хоста и нажмите «Запустить клиента». Хост можно включить позже.'}</div>
+ </div></div>
+ <aside><h2>Параметры клиента</h2>
+ <div class="part"><label for="target">Имя хоста</label><input id="target" autocomplete="off" spellcheck="false" value="${esc(target)}" ${running?'disabled':''}>
+ <p>${running?'Чтобы выбрать другой хост, остановите клиента.':'Выберите доверенное устройство или укажите имя вручную.'}</p></div>
+ <h3>Доверенные устройства</h3>
+ <button class="peerChoice" ${running?'disabled':''}>${i('shield',21)}<span>Студия<small>${linked?'Подключено':'Сопряжение сохранено'}</small></span><span class="grow"></span>${i(target.trim()==='Студия'?'check':'right',17)}</button>
+ <div class="part"></div>
+ <h3>Экраны</h3><p style="margin-top:9px">Расположение экранов и пресеты настраиваются на хосте.</p></aside>`
+}
+function render(){
+ $('#tip').hidden=true
+ const icons=client?['link','clip','key','shield']:['screens','link','clip','key','shield']
+ $('#view').innerHTML=header()+`<main><div class="rail">${icons.map((name,k)=>`<div class="${k===0?'current':''}">${i(name,21)}</div>`).join('')}<div class="grow"></div><div>${i('cog',21)}</div></div>
+ ${client?clientView():hostView()}</main>
+ <div class="bottom">${i(client?'client':'screens',17)}${client?'Клиент':'3 экрана в пресете'}<span class="divider"></span>${i('link',17)}${linked?client?'Хост подключён':'1 клиент подключён':running?'Поиск хоста':'Нет соединения'}<span class="grow"></span>${i('clip',17)} Буфер обмена · ${linked?'В обе стороны':'Приостановлен'}</div>`
+ $('#identity').onclick=openName
+ $('#run').onclick=()=>{
+  running=!running
+  linked=!client&&running
+  render()
+ }
+ document.querySelectorAll('[data-role]').forEach(b=>{
+  const blocked=()=>running&&client!==!!Number(b.dataset.role)
+  b.onmouseenter=b.onfocus=()=>{if(blocked())$('#tip').hidden=false}
+  b.onmouseleave=b.onblur=()=>$('#tip').hidden=true
+  b.onclick=()=>{
+   if(blocked()){
+    $('#tip').hidden=false
+    clearTimeout(tipTimer)
+    tipTimer=setTimeout(()=>$('#tip').hidden=true,2800)
+   }else if(!running){client=!!Number(b.dataset.role);render()}
+  }
+ })
+ document.querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>{game=!!Number(b.dataset.preset);render()})
+ if(client&&!running){
+  $('#target').oninput=e=>{
+    target=e.target.value
+    $('#run').disabled=!target.trim()
+    $('#targetName').textContent=target.trim()||'Не выбран'
+    $('.peerChoice svg:last-child').outerHTML=i(target.trim()==='Студия'?'check':'right',17)
+  }
+  $('.peerChoice').onclick=()=>{target='Студия';render()}
+ }
+ mark()
+}
+function mark(){
+ const selected=!$('#cover').hidden?5:client?linked?4:running?3:2:running?0:1
+ document.querySelectorAll('#cases button').forEach((b,k)=>b.setAttribute('aria-pressed',selected===k))
+}
+function openName(){
+ $('#cover').hidden=false
+ $('#view').inert=true
+ $('#alias').value=alias
+ $('#save').disabled=false
+ $('#alias').select()
+ mark()
+}
+function closeName(){
+ $('#cover').hidden=true
+ $('#view').inert=false
+ render()
+ $('#identity').focus()
+}
+$('#alias').oninput=e=>$('#save').disabled=!e.target.value.trim()
+$('#cancel').onclick=closeName
+$('#cover').onclick=e=>{if(e.target===$('#cover'))closeName()}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#cover').hidden)closeName()})
+$('form').onsubmit=e=>{
+ e.preventDefault()
+ if(!$('#alias').value.trim())return
+ alias=$('#alias').value.trim()
+ closeName()
+}
+document.querySelectorAll('#cases button').forEach((b,k)=>b.onclick=()=>{
+ if(k===5){if($('#cover').hidden)openName();return}
+ $('#view').inert=false
+ $('#cover').hidden=true
+ client=k>1
+ running=[0,3,4].includes(k)
+ linked=k===0||k===4
+ if(k===4||!target.trim())target='Студия'
+ render()
+})
+function fit(){
+ const ratio=$('#viewport').clientWidth/1232
+ $('#board').style.transform='scale('+ratio+')'
+ $('#viewport').style.height=764*ratio+'px'
+}
+window.addEventListener('resize',fit)
+render()
+fit()
+</script>
+</html>

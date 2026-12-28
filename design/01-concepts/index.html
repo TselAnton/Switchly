@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>Switchly · Концепты интерфейса</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#20232c;background:#f7f7f9;font:15px/1.4 "Segoe UI",sans-serif}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+button:focus-visible{outline:3px solid #d66b13;outline-offset:3px}
+button:hover{filter:brightness(.94)}
+.wrap{max-width:1232px;margin:0 auto;padding:24px 16px}
+header,.row,nav,.brand,.control,.tabs,.seg,.label,footer,.foot,.title,.meta,.chip,.item{display:flex;align-items:center}
+header,footer{flex-wrap:wrap;gap:16px;justify-content:space-between}
+header{margin:0 0 18px}
+header strong{font-size:19px;letter-spacing:-.55px}
+header small{font-size:13px;font-weight:400;color:#646773;margin-left:12px}
+nav,.seg{padding:4px;border-radius:11px;background:#e9eaef;gap:3px}
+nav button,.seg button{border-radius:8px;font-weight:600;padding:8px 16px;font-size:14px}
+nav button[aria-pressed=true]{background:#24262d;color:white}
+nav:last-child button[aria-pressed=true]{background:white;box-shadow:0 1px 4px #0001}
+#viewport{overflow:hidden;border-radius:18px}
+#board{width:1200px;height:760px;display:grid;place-items:center;transform-origin:top left;position:relative;isolation:isolate}
+footer{padding:17px 2px;color:#575c69;font-size:14px}
+footer strong{margin-right:10px;color:#262c37}
+footer a{color:inherit;text-underline-offset:4px}
+@media(max-width:750px){.wrap{padding:10px 6px}header{gap:8px}nav button{font-size:12px;padding:7px 9px}header small{display:none}}
+svg{display:block;flex:none}
+.grow{flex:1}
+.row{gap:10px}
+.brand{font-size:19px;letter-spacing:-.7px;font-weight:700;gap:10px}
+.window{overflow:hidden;box-shadow:0 26px 52px -16px #20294138,0 3px 10px #1b264016,0 0 0 1px #11193815}
+.control,.chip{justify-content:center;font-size:14px;font-weight:600;gap:8px;border-radius:8px;padding:0 15px;height:37px}
+.dot{height:8px;width:8px;border-radius:100%;background:var(--green,#13966b);flex:none}
+.star{font-size:12px;letter-spacing:1.45px;font-weight:700;text-transform:uppercase}
+.muted{color:var(--dim)}
+.win{display:flex;align-items:center;gap:30px;margin-left:32px}
+h1,h2,h3,p{margin:0}
+h1{font-size:27px;letter-spacing:-.85px;line-height:1.2;font-weight:650}
+h2{font-size:19px;letter-spacing:-.4px;font-weight:600}
+.handle{display:flex;align-items:center;justify-content:center;gap:9px}
+.map{display:flex;align-items:end;justify-content:center;position:relative}
+.screen{position:relative;flex:none;display:flex;flex-direction:column;align-items:center}
+.panel{position:relative;isolation:isolate;overflow:hidden;width:100%;container-type:inline-size}
+.art{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+.letter{font-weight:650;position:absolute;left:8%;top:9%;font-size:13cqw;line-height:1}
+.pointer{position:absolute;left:54%;top:42%;filter:drop-shadow(1px 3px 3px #19264e55)}
+.ghost .panel{background:repeating-linear-gradient(-45deg,transparent 0 7px,#959fb524 7px 8px)!important;border:2px dashed #959fb5!important;color:var(--dim)!important}
+.ghost .art{display:none}
+.ghost .stand{opacity:.45}
+.light .ghost .group{color:#55657a}
+.stand{height:22px;width:100%;position:relative}
+.stand:before,.stand:after{content:"";position:absolute;bottom:0;left:50%;transform:translateX(-50%);background:var(--metal)}
+.stand:before{width:13%;height:100%}
+.stand:after{width:39%;height:5px;border-radius:4px}
+.laptop .stand{height:9px}
+.laptop .stand:before{display:none}
+.laptop .stand:after{width:109%;height:100%;border-radius:2px 2px 9px 9px}
+.group{position:absolute;top:calc(100% + 22px);font-weight:600;display:grid;justify-items:center;gap:12px}
+.bracket{width:100%;height:9px;border:1.5px solid currentColor;border-top:0;border-radius:0 0 6px 6px;opacity:.5}
+.label{gap:8px}
+#board[data-design="0"]{background:radial-gradient(ellipse at top right,#e6ebfd,transparent 62%),linear-gradient(125deg,#c8d7ef,#e4e8f7 70%,#bbc9e6)}
+.light{--dim:#606b80;--metal:linear-gradient(#adb9cc,#d3dbe7);color:#1c2539;background:#fff;width:1080px;border-radius:15px}
+.light .title{height:68px;padding:0 26px;border-bottom:1px solid #e6eaf0}
+.tabs{height:100%;gap:32px;font-weight:500;color:var(--dim);margin-left:60px}
+.tabs>span{height:100%;position:relative;display:flex;align-items:center;gap:9px}
+.tabs>span:first-child{color:#2457d9;font-weight:600}
+.tabs>span:first-child:after{position:absolute;bottom:-1px;height:3px;background:#3866e2;border-radius:3px;content:"";width:100%}
+.light main{padding:0 30px}
+.light .tools{height:94px;gap:16px}
+.light .seg{background:#eff2f8;padding:4px}
+.light .seg button{display:flex;align-items:center;gap:8px;padding:8px 17px;color:#505c71}
+.light .seg button.sel{background:white;color:#2656ce;box-shadow:0 1px 5px #24376821}
+.light .primary{background:#2e5ad9;color:white;height:42px;padding:0 18px}
+.light .canvas{position:relative;border:1px solid #d9dfea;background-color:#f5f8fd;background-image:radial-gradient(#cdd6e6 .92px,transparent 1px);background-size:18px 18px;border-radius:14px;height:352px}
+.light .indicator{position:absolute;left:20px;top:18px;gap:7px;color:#30405b;font-size:14px;font-weight:500}
+.light .indicator b{font-weight:650}
+.light .map{height:231px;gap:24px}
+.light .panel{height:160px;box-shadow:inset 0 0 0 1px #0001;border-radius:10px;color:white;border:4px solid #202b40}
+.light .screen{width:276px}
+.light .laptop{width:208px}
+.light .laptop .panel{height:127px}
+.light .pc .group{color:#234db8}
+.light .note .group{color:#09695c}
+.light .group .muted{font-weight:400}
+.light .zoom{position:absolute;right:14px;bottom:14px;border:1px solid #d9e1ed;background:#fff;border-radius:8px;gap:14px;height:34px;padding:0 10px;font-size:13px;font-weight:600}
+.light .out{height:82px;gap:12px}
+.soft{display:grid;place-items:center;width:36px;height:36px;border-radius:9px;background:#f0f3f9;color:#536380}
+.light .foot{background:#f8f9fc;border-top:1px solid #e5e9f2;padding:0 30px;height:67px;gap:12px;font-size:14px}
+.light .control:not(.primary){border:1px solid #d9dfea;background:white}
+.light .out .muted{font-size:14px}
+.light .out .label{gap:6px;font-weight:600;color:#304771;font-size:14px}
+
+#board[data-design="1"]{background:radial-gradient(ellipse at 12% 8%,#434552,transparent 65%),linear-gradient(145deg,#32343c,#1f2026)}
+.dark{--dim:#a4a9b8;--green:#80e6c3;--lilac:#baa5ff;--line:#33363f;background:#18191e;color:#fafbfe;border-radius:14px;width:1112px;box-shadow:0 26px 60px #0a0a1066,0 0 0 1px #ffffff17}
+.dark .title{height:60px;background:#1f2026;padding:0 22px;border-bottom:1px solid var(--line)}
+.dark .title .row{color:#dadce6;font-size:14px}
+.dark .control{background:#2d3039;border:1px solid #404450;color:#eeeef4;height:34px}
+.divider{height:20px;border-left:1px solid var(--line);margin:0 17px}
+.dark main{display:flex;height:556px}
+.dark .rail{width:66px;display:flex;flex-direction:column;padding:16px 0;gap:12px;align-items:center;border-right:1px solid var(--line);color:var(--dim)}
+.rail>div:not(.grow){width:42px;height:42px;border-radius:9px;display:grid;place-items:center}
+.rail>div:first-child{background:#2a3e39;color:var(--green)}
+.dark .editor{flex:1;background:#131419;display:flex;flex-direction:column}
+.dark .tools{height:68px;border-bottom:1px solid #292b32;padding:0 24px;gap:16px}
+.dark .seg{background:#22242b;border-radius:8px;padding:3px}
+.dark .seg button{color:#a8acbc;padding:6px 17px;border-radius:6px}
+.dark .seg button.sel{background:#3b3e49;color:#fff}
+.dark .canvas{position:relative;flex:1;background:radial-gradient(#373944 1px,transparent 1px) 0 0/20px 20px}
+.dark .map{height:276px;gap:12px}
+.dark .screen{width:226px}
+.dark .laptop{width:161px}
+.dark .panel{height:144px;border-radius:6px;border:1.5px solid currentColor;display:flex;align-items:end;padding:14px 16px}
+.dark .laptop .panel{height:110px}
+.dark .note{color:var(--lilac)}
+.dark .pc{color:var(--green)}
+.dark .panel .art{mask-image:linear-gradient(170deg,transparent,black 40%,black 54%,transparent 90%)}
+.dark .letter{left:16px;top:14px;font:600 29px/1 "Segoe UI"}
+.dark .selected .panel{outline:2px solid currentColor;outline-offset:3px}
+.pin{position:absolute;width:8px;height:8px;border-radius:2px;background:currentColor;box-shadow:0 0 0 1px #14141b}
+.dark .label{font-size:14px;font-weight:600}
+.dark .zoom{position:absolute;left:22px;bottom:21px;background:#23252d;border:1px solid #393c47;border-radius:8px;height:36px;font-size:13px;padding:0 12px;gap:14px}
+.dark .hint{position:absolute;bottom:28px;right:24px;color:var(--dim);font-size:14px}
+.dark .meta{gap:9px;position:absolute;top:22px;left:24px;font-size:14px;color:#c8cbd6}
+.dark aside{width:302px;background:#1e1f25;border-left:1px solid var(--line);padding:20px 21px}
+.dark aside h2{margin-bottom:20px}
+.dark .machine{gap:10px;margin-bottom:12px}
+.dark .machine .muted{font-size:13px}
+.dark .item{gap:10px;height:42px;font-size:14px;border-radius:7px;padding:0 10px;margin:3px 0;border:1px solid transparent}
+.dark .key{display:grid;place-items:center;border-radius:4px;width:23px;height:23px;font-size:13px;font-weight:700;background:#ffffff0c}
+.dark .check{width:17px;height:17px;border:1.5px solid #656978;border-radius:5px;display:grid;place-items:center}
+.dark .on .check{background:currentColor;border:none}
+.dark .on .check svg{color:#17181d}
+.dark .item .name{color:#e0e2ea}
+.dark .item:not(.on){color:var(--dim)}
+.dark .item.sel{background:#ffffff0c;border-color:#494d58}
+.dark .part{border-bottom:1px solid #363841;padding-bottom:15px;margin-bottom:17px}
+.dark .select{margin-top:9px;font-size:14px;justify-content:space-between;background:#292b33;border-radius:7px;border:1px solid #393c46;padding:9px 12px}
+.dark .foot{height:46px;border-top:1px solid var(--line);background:#1e1f25;gap:10px;padding:0 22px;color:#c8cbd5;font-size:13px}
+#board[data-design="2"]{background:radial-gradient(ellipse at 70% 12%,#fff5e2,transparent 56%),linear-gradient(133deg,#d7c9bd,#f0e7dd 60%,#ddc7b5)}
+.warm{--dim:#736c65;--green:#328453;--line:#e8e4df;--accent:#af431d;--metal:#958b80;display:flex;align-items:end;gap:18px;color:#282524}
+.warm .window{background:#fffefa;box-shadow:0 20px 52px -15px #51301936,0 1px 5px #51301914,0 0 0 1px #51301910;border-radius:22px}
+.warm .tray{width:398px}
+.warm .title{justify-content:space-between;padding:19px 23px 0}
+.warm .hero{background:linear-gradient(115deg,#ffeedc,#ffe1c9);position:relative}
+.warm .hero .device{position:absolute;right:10px;top:64px}
+.warm .hero .status{padding:36px 0 29px 23px}
+.warm .hero h1{font-size:34px;margin:1px 0 9px;letter-spacing:-1.4px}
+.warm .hero .row{font-size:14px;gap:8px}
+.warm .options{padding:22px 20px 5px}
+.warm .options h2{font-size:16px;margin-bottom:12px}
+.warm .options button{width:100%;border:1px solid var(--line);border-radius:13px;padding:14px 12px;text-align:left;margin-bottom:10px;gap:13px}
+.warm .options button.sel{border-color:#d55a2b;background:#fff5ec;box-shadow:inset 0 0 0 .5px #d55a2b}
+.warm .thumb{width:42px;height:42px;border:1px solid #e7dfd7;border-radius:12px;background:#f9f6f1;display:grid;place-items:center}
+.warm .sel .thumb{border:0;background:#ce4c1b;color:white}
+.warm small{display:block;font-size:13px;margin-top:3px;color:#69625b}
+.warm .hot{font-size:12px;padding:3px 6px;border-radius:6px;background:#fffefa;border:1px solid #e5ded5;color:#6a625b}
+.warm .item{padding:14px 0;gap:12px;margin:0 22px;font-weight:500}
+.warm .item+.item{border-top:1px solid var(--line)}
+.warm .item .muted{font-size:14px;font-weight:400}
+.warm .foot{border-top:1px solid var(--line);margin-top:8px;padding:16px 22px;gap:9px;font-size:14px}
+.warm .control{background:#2c2826;color:#fffefa;border-radius:10px}
+.warm .fly{width:604px;padding:22px 24px 20px}
+.warm .fly h2{font-size:21px;letter-spacing:-.65px}
+.warm .mini{border-radius:14px;background:#f6f3ed;margin:18px 0 12px;padding:24px 16px 18px}
+.warm .map{gap:14px}
+.warm .panel{height:102px;border-radius:7px;border:2px solid #382e28;color:#392e25;display:flex;align-items:end;font-weight:600;font-size:14px;padding:10px}
+.warm .letter{font-size:22px;left:10px;top:7px}
+.warm .screen{width:173px}
+.warm .laptop{width:123px}
+.warm .laptop .panel{height:81px}
+.warm .pc .panel{background:#ffac77}
+.warm .note .panel{background:#ccc2f5}
+.warm .stand{height:12px}
+.warm .laptop .stand{height:6px}
+.warm .handle{margin-top:20px;font-size:13px;color:#635c55}
+.warm .source{padding:13px 0;gap:12px;font-size:15px;border-bottom:1px solid var(--line)}
+.warm .chip{gap:5px;border:1px dashed #bfb5ac;color:#766c65;padding:0 10px;font-size:13px;height:32px}
+.warm .note .on{background:#ede9fb;border:1px solid #ddd6f0;color:#594784}
+.warm .pc .on{background:#ffe8d6;border:1px solid #ffdac3;color:#913712}
+.warm .bottom{margin-top:18px;font-size:14px}
+.warm .bottom .label{gap:8px}
+</style>
+<div class="wrap">
+<header>
+<strong>Switchly<small>Макеты V1</small></strong>
+<nav id="design" aria-label="Концепт">
+<button>01 Карта</button><button>02 Инспектор</button><button>03 Трей</button>
+</nav>
+<nav id="scene" aria-label="Сценарий">
+<button>Работа</button><button>Игры</button><button>Ноутбук спит</button>
+</nav>
+</header>
+<div id="viewport"><div id="board" aria-live="polite"></div></div>
+<footer><div id="caption"></div><a id="full" target="_blank" rel="noopener">Открыть крупнее ↗</a></footer>
+</div>
+<script>
+
+const paths={
+  laptop:'M5 5H19V16H5Z M5 16L2 19H22L19 16',
+  screen:'M4 4H20Q22 4 22 6V16H2V6Q2 4 4 4M12 16V20M8 20H16',
+  desk:'M3 3H14V15H3ZM8 15V19M5 19H11M17 3H22V20H17ZM19.5 6V7',
+  screens:'M3 4H16V14H3ZM7 18H10M9 14V18M16 9H22V19H13V14',
+  cog:'M10 2H14L15 5L17 6L20 5L22 9L20 11V13L22 15L20 19L17 18L15 19L14 22H10L9 19L7 18L4 19L2 15L4 13V11L2 9L4 5L7 6L9 5ZM15.5 12A3.5 3.5 0 1 0 8.5 12A3.5 3.5 0 1 0 15.5 12',
+  clip:'M8 5H5V21H19V5H16M9 3H15V7H9ZM9 12H15M9 16H13',
+  updown:'M3 8H20L16 4M21 16H4L8 20',
+  minus:'M5 12H19',plus:'M5 12H19M12 5V19',close:'M5 5L19 19M5 19L19 5',max:'M5 5H19V19H5Z',
+  fit:'M3 9V4H9M15 4H21V9M3 15V20H9M21 15V20H15',
+  work:'M3 7H21V20H3ZM8 7V4H16V7M3 11Q12 15 21 11M12 12V14',
+  game:'M9 6H15C19 5 21 8 22 16C22 20 19 20 16 16H8C5 20 2 20 2 16C3 8 5 5 9 6ZM6 11H10M8 9V13M15 12H15.3M18 10H18.3',
+  edit:'M4 16L17 3L21 7L8 20L3 21ZM14 6L18 10',
+  hide:'M3 3L21 21M10 5Q17 4 22 12L19 16M6 7L2 12Q7 21 16 18M10 10A3 3 0 0 0 14 14',
+  move:'M12 2V22M2 12H22M9 5L12 2L15 5M9 19L12 22L15 19M5 9L2 12L5 15M19 9L22 12L19 15',
+  down:'M6 9L12 15L18 9',right:'M9 6L15 12L9 18',check:'M5 12L10 17L20 7',
+  cursor:'M5 3L21 13L14 14L10 21Z',stop:'M6 6H18V18H6Z',shield:'M12 2L21 6V11Q21 18 12 22Q3 18 3 11V6ZM8 12L11 15L16 10',
+  moon:'M20 15A9 9 0 0 1 9 3A9 9 0 1 0 20 15Z',
+  key:'M2 5H22V19H2ZM6 9H6.1M10 9H10.1M14 9H14.1M18 9H18.1M6 12H6.1M10 12H10.1M14 12H14.1M18 12H18.1M8 15H16'
+}
+const i=(name,w=18,fill='none')=>`<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="${fill}" stroke="currentColor" stroke-width="${name==='check'?2.5:1.7}" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${paths[name]}"/></svg>`
+const logo=color=>`<div class="brand"><svg width="31" height="31" viewBox="0 0 32 32" fill="none" stroke="${color}" stroke-width="4.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15V12Q4 8 8 8H25L20 3M28 17V20Q28 24 24 24H7L12 29"/></svg>Switchly</div>`
+const win=`<div class="win">${i('minus',16)}${i('max',16)}${i('close',16)}</div>`
+const pointer=`<svg class="pointer" width="31" height="35" viewBox="0 0 32 36"><path d="M4 3L28 19L17 20L11 31Z" fill="white" stroke="#252939" stroke-width="1.8" stroke-linejoin="round"/></svg>`
+const zoom=`<div class="zoom row">${i('minus',16)}100 %${i('plus',16)}${i('fit',15)}</div>`
+const board=document.getElementById('board')
+let design=0,scene=0,game,sleep,preset,devices
+const nameOf=d=>d==='note'?'Ноутбук':'Дом'
+const iconOf=d=>d==='note'?'laptop':'desk'
+const svg=body=>`<svg class="art" viewBox="0 0 300 180" preserveAspectRatio="none" aria-hidden="true">${body}</svg>`
+function landscape(n,host){
+ const colors=host?['#3157d5','#a7cfff','#d8e8ff','#7299ff','#446ef4','#214bcd','#1c319b']:['#087578','#81dbca','#def9dc','#45b7b0','#14928c','#09716c','#07525a']
+ const gradient=(id,start,end)=>`<linearGradient id="${id}${n}" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="${colors[start]}"/><stop offset="1" stop-color="${colors[end]}"/></linearGradient>`
+ const mountains=[
+ 'M-10 97Q30 66 77 82T180 77T310 65',
+ 'M-10 100Q18 78 68 104T170 90T310 74',
+ 'M-10 74Q54 103 109 88T206 110T310 104'][n]
+ return svg(`<defs>${gradient('sky',0,1)}${gradient('near',4,6)}${gradient('middle',3,5)}</defs><rect width="300" height="180" fill="url(#sky${n})"/>
+ <circle cx="${[190,222,218][n]}" cy="${[68,54,55][n]}" r="${[28,23,21][n]}" fill="${colors[2]}"/>
+ <path d="${mountains}V190H-10Z" fill="${colors[3]}"/>
+ <g transform="${n===1?'translate(300) scale(-1 1)':''}">
+ <path d="M-5 101C60 58 80 131 164 111S261 68 308 95V190H-5Z" fill="url(#middle${n})"/>
+ <path d="M-5 99C51 86 126 164 211 117T309 111V190H-5Z" fill="${colors[5]}" opacity=".72"/>
+ <path d="M-5 150Q48 109 124 136T310 99V190H-5Z" fill="url(#near${n})"/>
+ <path d="M-5 167Q89 122 186 153T310 144V190H-5Z" fill="${colors[6]}" opacity=".64"/></g>`)
+}
+function lines(n,host){
+ const color=host?'#86f3c8':'#c1a4ff'
+ return svg(`<rect width="300" height="180" fill="${host?'#18322d':'#302943'}"/><g transform="rotate(${[-14,5,-22][n]} 150 90)" fill="none" stroke="${color}" opacity=".39">${Array.from({length:30},(_,k)=>`<path d="M-100 ${k*7-30}C40 ${k*6-56} 76 ${k*3+128} 183 ${k*3+54} S289 ${k*9-5} 410 ${k*7+57}"/>`).join('')}</g>`)
+}
+function map(){
+ return '<div class="map">'+devices.map((d,n)=>{
+  const laptop=n===0, ghost=sleep&&d==='note',host=d==='pc',selected=design===1&&n===1&&!ghost
+  const groupStart=n===0||devices[n-1]!==d,pair=devices[n+1]===d
+  const width=pair?(laptop?'508':'576'):(laptop?'208':'276')
+  const pins=selected?['top','bottom'].flatMap(v=>['left','right'].map(h=>`<span class="pin" style="${v}:-8px;${h}:-8px"></span>`)).join(''):''
+  return `<div class="screen ${d} ${laptop?'laptop':''} ${ghost?'ghost':''} ${selected?'selected':''}">
+  <div class="panel">${design===0?landscape(n,host):design===1?lines(n,host):''}
+  <span class="letter">${'ABC'[n]}</span>
+  ${design!==0?`<span class="label">${design===1?i(ghost?'moon':iconOf(d)):''}${ghost?'Нет связи':nameOf(d)}</span>`:ghost?iMoon():''}
+  ${n===2?pointer:''}</div>${pins}
+  ${design!==1?'<div class="stand"></div>':''}
+  ${design===0&&groupStart?`<div class="group" style="width:${width}px;left:0"><div class="bracket"></div><div class="label">${i(iconOf(d),21)}${nameOf(d)}<span class="muted">· ${ghost?'Нет связи':host?'Хост':'Клиент'}</span></div></div>`:''}</div>`
+ }).join('')+'</div>'
+}
+function iMoon(){return `<div style="position:absolute;right:18px;top:17px">${i('moon',24)}</div>`}
+function seg(icons){return `<div class="seg">${['Работа','Игры'].map((t,k)=>`<button data-case="${k}" class="${game===!!k?'sel':''}">${icons?i(k?'game':'work',18):''}${t}</button>`).join('')}</div>`}
+function light(){return `<div class="window light">
+<div class="title">${logo('#2f5ee3')}<div class="tabs"><span>${i('screens',20)}Экраны</span><span>${i('laptop',20)}Устройства</span><span>${i('cog',19)}Настройки</span></div><div class="grow"></div>${win}</div>
+<main><div class="tools row"><h1>Схема экранов</h1><div class="grow"></div>${seg(true)}${i('plus',20)}<div class="control primary">${i('edit',17)}Изменить схему</div></div>
+<div class="canvas">
+<div class="indicator row">${i('cursor',18,'#30405b')}${sleep?'Мышь и клавиатура → Дом · C':'Мышь и клавиатура'} <b>${sleep?'':'→　Дом · C'}</b></div>
+${map()}${zoom}</div>
+<div class="row out"><div class="soft">${i('hide',20)}</div><strong>Вне пресета</strong><span>${game?'Ноутбук':'Дом'} · B</span>
+<span class="muted">${sleep?'Пока нет связи, Windows разрешает переход на B этого ПК':`Для перехода на B выбран компьютер «${game?'Дом':'Ноутбук'}»`}</span>
+<div class="grow"></div><span class="label">Параметры пресета ${i('right',15)}</span></div></main>
+<div class="foot"><span class="dot"></span><b>Хост запущен</b><span class="muted">Дом · Этот ПК</span><div class="grow"></div>${i('clip')} Буфер обмена · ${sleep?'Приостановлен':'В обе стороны'}<span style="width:5px"></span><div class="control">${i('stop',16,'currentColor')}Остановить хост</div></div>
+</div>`}
+
+function sources(d,compact=false){
+ const host=d==='pc'
+ const items=(host?[1,2]:[0,1]).map(n=>{
+   const on=devices[n]===d
+   const letter='ABC'[n]
+   if(compact)return `<div class="chip ${on?'on':''}">${i(on?'check':'minus',15)}${letter}${!on?' · исключён':''}</div>`
+   return `<div class="item ${on?'on':''} ${n===1&&on&&!sleep?'sel':''}">
+   <div class="key">${letter}</div><span class="name">${!on?'Вне пресета':n===0?'Встроенный':'Внешний'}</span><div class="grow"></div><div class="check">${on?i('check',14):''}</div></div>`
+ }).join('')
+ const state=host?'Хост · Этот ПК':sleep?'Нет связи':'Клиент'
+ return compact?`<div class="source row ${d}">${i(iconOf(d),21)}<b>${nameOf(d)}</b><span class="muted">${state}</span><div class="grow"></div>${items}</div>`:
+ `<div class="part ${d}"><div class="row machine">${i(iconOf(d),22)}<strong style="color:#fff">${nameOf(d)}</strong><div class="grow"></div><span class="muted">${state}</span></div>${items}</div>`
+}
+function dark(){return `<div class="window dark">
+<div class="title">${logo('#80e6c3')}<div class="divider"></div><div class="row"><span class="dot"></span>Дом · Хост запущен</div><div class="grow"></div><div class="control">${i('stop',15,'currentColor')}Остановить хост</div>${win}</div>
+<main><div class="rail">${['screens','laptop','clip','key','shield'].map(name=>`<div>${i(name,21)}</div>`).join('')}<div class="grow"></div><div>${i('cog',21)}</div></div>
+<div class="editor">
+<div class="row tools"><h2>Схема</h2><div class="divider" style="margin:0 2px"></div>${seg(false)}${i('plus',19)}<div class="grow"></div><div class="row muted" style="font-size:13px">${i('check',16)}Сохранено</div></div>
+<div class="canvas">
+<div class="meta">${i('cursor',17)} ${sleep?'Нет связи с ноутбуком · Windows разрешает переход на B и C этого ПК':'Мышь и клавиатура → Дом · C'}</div>
+${map()}${zoom}
+<div class="row hint">${i('move',17)} Перетаскивайте экраны, чтобы менять их положение</div>
+</div></div>
+<aside><h2>Экраны пресета</h2>${sources('note')}${sources('pc')}
+<div style="font-weight:600;font-size:14px">Без активных клиентов</div>
+<div class="select row">Правила Windows ${i('down',16)}</div>
+<div class="muted" style="margin-top:10px;font-size:13px">Курсор доступен на всех экранах этого ПК, включённых в Windows.</div></aside>
+</main>
+<div class="foot">${i('screens')}${sleep?'Пресет сохранён · Ввод на C':'3 экрана в пресете'}<div class="divider"></div>${i('laptop')}${sleep?'Нет подключённых клиентов':'1 клиент подключён'}<div class="grow"></div>${i('clip',16)}Буфер обмена · ${sleep?'Приостановлен':'В обе стороны'}</div>
+</div>`}
+function keyboard(){
+ const keys=Array.from({length:4},(_,y)=>Array.from({length:10},(_,x)=>{
+  if(y===3&&x>2&&x<7)return ''
+  return `<rect x="${x*10+5}" y="${y*11+5}" width="${y===3&&x===2?48:8}" height="8.5" rx="1.8" fill="${(y===0&&x===0||y===2&&x===9)?'#ff733c':y===3&&x===2?'#c5b4f9':'#fff9ed'}" stroke="#38251f" stroke-width=".95"/>`
+ }).join('')).join('')
+ return `<svg class="device" width="178" height="111" viewBox="0 0 178 111" fill="none" aria-hidden="true">
+ <ellipse cx="88" cy="84" rx="78" ry="10" fill="#d39a72" opacity=".23"/>
+ <g transform="translate(7,46) skewY(-12) skewX(16)">
+ <rect y="6" width="108" height="52" rx="6" fill="#674a44" stroke="#392721" stroke-width="1.8"/>
+ <rect width="108" height="52" rx="6" fill="#ead2b9" stroke="#392721" stroke-width="1.8"/>${keys}</g>
+ <g transform="translate(114 44) rotate(-23)" stroke="#392721" stroke-width="1.8">
+ <rect y="4" width="33" height="53" rx="16" fill="#995033"/>
+ <rect width="33" height="52" rx="16" fill="#ff773e"/>
+ <path d="M1 19H32M16 0V18"/><rect x="14" y="8" width="4" height="9" rx="2" fill="#fff6e2"/></g>
+ <path d="M123 21L125 11M134 24L143 15M141 31L153 29" stroke="#9d4722" stroke-width="2.5" stroke-linecap="round"/></svg>`
+}
+function warm(){return `<div class="warm">
+<div class="window fly">
+<div class="row"><h2>Экраны · ${preset}</h2><div class="grow"></div>${i('close',19)}</div>
+<div class="mini">${map()}<div class="handle">${i(sleep?'moon':'move',16)}${sleep?'Пока нет связи, в Windows доступны B и C этого ПК':'Перетащите экран, чтобы изменить его положение'}</div></div>
+${sources('note',true)}${sources('pc',true)}
+<div class="row bottom"><span class="muted">Без клиентов</span><span class="label">Правила Windows ${i('down',16)}</span><div class="grow"></div><div class="control">Готово</div></div>
+</div>
+<div class="window tray">
+<div class="hero">
+<div class="title">${logo('#bc4219')}<div class="row" style="gap:18px">${i('cog',20)}${i('close',19)}</div></div>
+<div class="status"><div style="font-weight:500">Мышь и клавиатура</div><h1>Дом · C</h1><div class="row"><span class="dot"></span>Хост запущен</div></div>${keyboard()}</div>
+<div class="options">
+<div class="row" style="justify-content:space-between"><h2>Пресеты</h2><span style="margin-bottom:10px">${i('plus',19)}</span></div>
+${['Работа','Игры'].map((t,n)=>`<button data-case="${n}" class="row ${game===!!n?'sel':''}"><span class="thumb">${i(n?'game':'work',23)}</span><div><b>${t}</b><small>Монитор B · ${n?'Дом':'Ноутбук'}</small></div><div class="grow"></div><span class="hot">Ctrl + Alt + ${n+1}</span></button>`).join('')}</div>
+<div class="item" style="color:#af431d">${i('screens',20)}Настроить экраны<div class="grow"></div>${i('edit',18)}</div>
+<div class="item">${i('laptop',20)}Ноутбук<div class="grow"></div><span class="muted">${sleep?'Нет связи':'Подключён'}</span>${i('right',16)}</div>
+<div class="item">${i('clip',19)}Буфер обмена<div class="grow"></div><span class="muted">${sleep?'Приостановлен':'В обе стороны'}</span>${i('down',16)}</div>
+<div class="foot">${i('desk',19)}Дом · Этот ПК<div class="grow"></div><div class="control">${i('stop',14,'currentColor')}Остановить хост</div></div>
+</div></div>`}
+const variants=['Карта','Инспектор','Трей']
+const scenes=['Работа','Игры','Ноутбук спит']
+function fit(){
+ const ratio=document.getElementById('viewport').clientWidth/1200
+ board.style.transform='scale('+ratio+')'
+ board.parentElement.style.height=760*ratio+'px'
+}
+function render(){
+ const [v,s]=location.hash.slice(1).split('-').map(Number)
+ design=variants[v]?v:0
+ scene=scenes[s]?s:0
+ game=scene===1;sleep=scene===2;preset=game?'Игры':'Работа'
+ devices=['note',game?'pc':'note','pc']
+ board.dataset.design=design
+ board.innerHTML=[light,dark,warm][design]()
+ board.setAttribute('aria-label',variants[design]+' · '+scenes[scene])
+ document.querySelectorAll('#design button').forEach((b,n)=>b.setAttribute('aria-pressed',design===n))
+ document.querySelectorAll('#scene button').forEach((b,n)=>b.setAttribute('aria-pressed',scene===n))
+ document.getElementById('caption').innerHTML='<strong>'+['Расположение на столе','Выбор по компьютерам','Быстрый доступ из трея'][design]+'</strong>Для сравнения переключайте варианты и сценарии вверху. Остальные элементы статичны.'
+ document.getElementById('full').href=['01-map','02-inspector','03-tray'][design]+'-'+['work','games','sleep'][scene]+'.png'
+ fit()
+}
+document.querySelectorAll('#design button').forEach((b,n)=>b.onclick=()=>location.hash=n+'-'+scene)
+document.querySelectorAll('#scene button').forEach((b,n)=>b.onclick=()=>location.hash=design+'-'+n)
+board.onclick=e=>{const b=e.target.closest('[data-case]');if(b)location.hash=design+'-'+b.dataset.case}
+window.addEventListener('resize',fit)
+window.addEventListener('hashchange',render)
+render()
+</script>
+</html>

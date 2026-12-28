@@ -1,0 +1,591 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>Switchly · Главная и редактор · 03</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#22232b;color:#f7f7fb;font:15px/1.4 "Segoe UI",sans-serif;color-scheme:dark}
+button,input{font:inherit;color:inherit;border:0;padding:0;background:none}
+button{cursor:pointer}
+button:disabled{cursor:default}
+button:focus-visible,input:focus-visible{outline:2px solid #bba7ff;outline-offset:3px}
+button:enabled:hover{background-color:#ffffff13}
+svg{display:block;flex:none}
+.wrap{width:min(100%,1256px);padding:18px 12px;margin:auto}
+header,nav,.row,.brand,.win,.seg,.action,.identity,.stat,.tool,.group,.item,.check,.rail>*,.zoom,.bottom,.tag,.setting{display:flex;align-items:center}
+.row{gap:10px}
+.grow{flex:1}
+header{gap:14px;flex-wrap:wrap;margin:0 0 16px;justify-content:space-between}
+header b{font-size:17px}
+header span,footer{color:#b6b8c7;font-size:14px}
+nav{flex-wrap:wrap;gap:3px;background:#17181e;border-radius:11px;padding:4px}
+nav button{padding:8px 15px;font-weight:600;border-radius:8px;font-size:14px;color:#c1c2ce}
+nav button[aria-pressed=true]{background:#434551;color:white}
+footer{padding-top:16px;line-height:1.6}
+#viewport{border-radius:18px;overflow:hidden}
+#board{--green:#80e6c3;--purple:#c1a7ff;--dim:#abb0bf;--line:#343640;--soft:#272931;--base:#1e1f25;
+width:1232px;height:764px;transform-origin:top left;background:radial-gradient(ellipse at 15% 5%,#464356,transparent 64%),linear-gradient(143deg,#333541,#272b32 60%,#30403f);display:grid;place-items:center}
+.window{position:relative;overflow:hidden;width:1148px;border-radius:15px;background:var(--base);box-shadow:0 25px 56px -10px #06061285,0 0 0 1px #ffffff1c}
+.bar{height:82px;border-bottom:1px solid var(--line);display:grid;align-items:center;grid-template-columns:165px 206px auto 1fr 138px;padding:0 22px}
+.brand{gap:10px;font-size:20px;font-weight:700;letter-spacing:-.7px}
+.win{justify-content:flex-end;gap:29px;color:#d1d2dd}
+.identity{justify-content:flex-start;gap:11px;text-align:left;border-radius:9px;width:195px;padding:7px 10px}
+.idBlock{border-left:1px solid #393b45;padding-left:10px;margin-left:-11px}
+.identity svg{color:var(--dim)}
+.identity small{display:block;margin-bottom:1px;color:var(--dim);font-size:12px}
+.cut{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:147px}
+.identity b{font-size:16px}
+.seg{background:#121318;border:1px solid #353740;padding:4px;gap:3px;border-radius:11px}
+.seg button,.action{display:flex;align-items:center;justify-content:center;gap:9px;height:36px;padding:0 16px;color:#b7bac9;font-size:14px;font-weight:600;border-radius:7px}
+.roles button{width:112px}
+.roles button.on{background:#243f39;color:#94f0d1;box-shadow:inset 0 0 0 1px #3d635a}
+.roles button:disabled{cursor:help;color:#999dad}
+.stat{justify-content:end;gap:10px;font-size:14px;color:#d4d7e0}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--dot,#9095a6);box-shadow:0 0 0 4px color-mix(in srgb,var(--dot,#9095a6) 10%,transparent)}
+.action{height:40px;padding:0 16px;color:#f6f6fb;background:#30313b;border:1px solid #474952;border-radius:9px}
+.action.start{background:var(--green);color:#142e28;border-color:transparent}
+.action.start:enabled:hover{background:#a3f5d9}
+.action:disabled{opacity:.45}
+.action.stop{margin-left:8px}
+.stat .start{margin-left:8px}
+main{display:flex;height:546px}
+.rail{width:66px;display:flex;flex-direction:column;padding:17px 0;gap:12px;align-items:center;background:#191a20;border-right:1px solid var(--line);color:var(--dim)}
+.rail>*{width:42px;height:42px;justify-content:center;border-radius:10px}
+.rail .current{background:#28403a;color:var(--green)}
+.editor{background:#131419;flex:1;display:flex;flex-direction:column}
+.tool{gap:16px;height:74px;padding:0 25px;border-bottom:1px solid #2b2c35;background:#191a20}
+h2,h3,p{margin:0}
+h2{font-size:20px;letter-spacing:-.55px;line-height:1.3}
+h3{font-size:15px;font-weight:600}
+.dim{color:var(--dim)}
+.tool .seg{background:#23242c;padding:3px;border-radius:9px;border:none}
+.tool .seg button{height:33px}
+.tool .seg button.on{background:#40424e;color:white}
+.tool .dim{font-size:13px;gap:7px}
+.canvas{position:relative;flex:1;display:flex;align-items:center;justify-content:center;background:radial-gradient(#373944 1px,transparent 1px) 0 0/20px 20px}
+.info{position:absolute;top:22px;left:25px;color:#c5c9d5;font-size:14px}
+.info b{font-weight:600}
+.map{display:flex;align-items:flex-end;gap:19px;padding-bottom:48px}
+.local{--color:var(--green)}
+.peer{--color:var(--purple)}
+.screen{position:relative;width:224px;flex:none}
+.screen.small{width:196px}
+.panel{aspect-ratio:1.69;position:relative;border-radius:9px;border:4px solid #252730;box-shadow:0 0 0 1px color-mix(in srgb,var(--color) 65%,#17191e),0 12px 24px -15px color-mix(in srgb,var(--color) 45%,transparent);overflow:hidden;isolation:isolate}
+.art{position:absolute;inset:0;z-index:-1;width:100%;height:100%}
+.letter{position:absolute;top:9px;left:15px;font-size:30px;font-weight:650;text-shadow:0 1px 5px #0003}
+.pointer{position:absolute;left:50%;top:42%;filter:drop-shadow(1px 3px 4px #11122a60)}
+.stand{width:32px;height:19px;margin:auto;background:linear-gradient(#3b3c49,#757887);position:relative}
+.stand:after{content:"";width:80px;height:5px;bottom:0;border-radius:4px;position:absolute;left:-24px;background:#838591}
+.group{position:absolute;top:calc(100% + 17px);flex-direction:column;gap:14px;color:var(--color);font-weight:600}
+.bracket{width:100%;height:9px;border:1.5px solid currentColor;border-top:none;border-radius:0 0 6px 6px;position:relative}
+.bracket:after{content:"";position:absolute;left:1%;bottom:-1px;height:2px;width:98%;background:currentColor;box-shadow:0 0 14px 1px color-mix(in srgb,var(--color) 55%,transparent);border-radius:5px}
+.group .dim{font-weight:400;font-size:14px}
+.group .row{gap:7px}
+.group .cut{max-width:130px}
+.zoom{position:absolute;left:23px;bottom:23px;gap:14px;background:#23252d;border:1px solid #393c47;font-size:13px;padding:0 12px;height:36px;border-radius:8px}
+.hint{position:absolute;right:26px;bottom:16px;font-size:14px}
+aside{width:304px;border-left:1px solid var(--line);padding:22px}
+aside h2{font-size:18px;margin-bottom:21px}
+.part{border-bottom:1px solid var(--line);padding-bottom:15px;margin-bottom:18px}
+.machine{color:var(--color);gap:9px;margin-bottom:10px}
+.machine .dim{font-size:13px}
+.item{height:42px;gap:10px;font-size:14px;padding:0 10px;color:#e1e3ec;border-radius:8px;margin:3px 0}
+.item.off{color:var(--dim)}
+.item.off small{font-size:12px}
+.item:not(.off){background:#272931}
+.item svg{color:var(--color)}
+.item.off svg{color:var(--dim)}
+.check{justify-content:center;width:17px;height:17px;border-radius:5px;border:1px solid #75798b}
+.item:not(.off) .check{background:var(--color);border:none}
+.check svg{color:#191a1f}
+.setting{height:40px;border-radius:8px;background:#292b33;border:1px solid #3f414b;font-size:14px;padding:0 12px;justify-content:space-between;margin:10px 0}
+aside p{color:var(--dim);font-size:13px;line-height:1.55}
+.bottom{height:48px;gap:10px;padding:0 23px;border-top:1px solid var(--line);font-size:13px;color:#c8cbd5}
+.divider{height:18px;border-left:1px solid #424450;margin:0 11px}
+
+.clientmap{padding-bottom:38px;gap:0}
+.clientmap .screen{width:207px}
+.clientmap .group{width:100%;gap:12px}
+.bridge{width:201px;color:var(--dim);height:144px;display:flex;align-items:center;justify-content:center;gap:8px;padding:0 12px}
+.bridge:before,.bridge:after{content:"";flex:1;border-top:2px dashed #616572}
+.bridge.active{color:var(--green)}
+.bridge.active:before,.bridge.active:after{border-color:var(--green);border-top-style:solid}
+.explain{position:absolute;bottom:28px;text-align:center;max-width:640px;font-size:14px;color:#c9ccd6}
+input{width:100%;background:#15161b;border:1px solid #4a4d59;border-radius:8px;height:42px;padding:0 12px;font-size:15px}
+input:disabled{color:#bec1ce}
+aside label{font-weight:600;font-size:14px}
+aside input{margin:9px 0}
+aside .peerChoice{display:flex;align-items:center;width:100%;gap:10px;text-align:left;margin:10px 0 15px;background:#292b33;padding:12px;border-radius:9px}
+.peerChoice small{display:block;color:var(--dim)}
+.peerChoice svg{color:var(--purple)}
+.cover{position:absolute;inset:0;background:#07081290;z-index:2;display:flex;align-items:flex-start;padding:74px 0 0 175px}
+.cover[hidden]{display:none}
+form{width:387px;background:#25262e;padding:22px;border-radius:14px;box-shadow:0 18px 50px #0007,0 0 0 1px #474952}
+form h2{margin-bottom:18px}
+form label{font-size:14px}
+form input{margin:9px 0 13px}
+form p{font-size:14px;color:#c9cbd6;margin-bottom:21px}
+.tag{gap:7px}
+.tip{position:absolute;left:370px;top:69px;padding:10px 14px;border-radius:8px;background:#3d3f4b;box-shadow:0 5px 16px #0006;font-size:14px;z-index:1}
+.tip[hidden]{display:none}
+@media(max-width:800px){.wrap{padding:10px 4px}nav button{padding:6px 9px;font-size:12px}}
+
+.roles [aria-disabled=true]{color:#989daa;cursor:help}
+.bar{grid-template-columns:166px 205px auto 1fr 136px}
+.stat{white-space:nowrap}
+#board{background:radial-gradient(ellipse at 12% 0%,#464356,transparent 68%),linear-gradient(134deg,#252530,#23252e 55%,#314442)}
+#viewport{background:#212329}
+.rail button{color:#b7b9c7}
+.rail button.current{color:var(--green)}
+.rail .grow{width:0}
+.rail .break{height:1px;background:var(--line);border-radius:0;width:30px}
+.tool .action{height:37px;gap:8px;padding:0 13px}
+.tool .seg button{height:35px;padding:0 17px}
+.action.edit{background:#293d39;border-color:#416259;color:#9bf0d3}
+.action.edit:hover{background:#35544b}
+.canvas{background:radial-gradient(ellipse at center,#34384b2b,transparent 72%),radial-gradient(#373944 1px,transparent 1px) 0 0/20px 20px,#14151b}
+.map{gap:var(--gap,20px);padding-bottom:43px}
+.panel{aspect-ratio:16/9;border:4px solid #232531;box-shadow:0 0 0 1px color-mix(in srgb,var(--color) 58%,#17191e),0 12px 26px -15px color-mix(in srgb,var(--color) 28%,transparent)}
+.panel.vert{aspect-ratio:9/16}
+.letter{top:9px;left:14px;font-size:28px;font-weight:600;text-shadow:0 2px 5px #0003}
+.group{gap:11px;top:calc(100% + 15px);left:0}
+.bracket{height:8px;opacity:.92}
+.bracket:after{height:1.5px;bottom:-1px}
+.group .row{white-space:nowrap;gap:6px;justify-content:center}
+.group .cut{max-width:var(--cap,128px)}
+.group .dim{font-size:14px}
+.missing{--color:#aaaebb}
+.missing .panel{filter:grayscale(1);border-color:#35363c;box-shadow:0 0 0 1px #62636b}
+.missing .art{opacity:.29}
+.missing .stand{opacity:.56}
+.missing .letter{color:#c1c3c9}
+.lost{position:absolute;top:calc(100% + 4px);color:#ffcb8a;font-size:13px;font-weight:500}
+.canvas .alert{position:absolute;bottom:16px;left:25px;color:#e4ccb4;font-size:14px}
+.canvas .context{position:absolute;top:22px;right:26px;color:var(--dim);font-size:14px}
+.bottom .cut,.info .cut{max-width:190px}
+.screen[draggable=true]{cursor:grab}
+.screen[draggable=true]:focus-visible{outline:2px solid #c5c9da;outline-offset:6px;border-radius:9px}
+.screen.over .panel{outline:3px solid white;outline-offset:4px}
+.screen.moving{opacity:.55}
+.back{width:34px;height:34px;display:grid;place-items:center;border-radius:7px;color:#bcc2d0}
+.back svg{transform:rotate(180deg)}
+.tool.editing{gap:10px;padding:0 19px}
+.editing h2{font-size:19px}
+.dirty,.saved{font-size:13px;font-weight:500;color:#f3c27f;gap:6px}
+.saved{color:var(--green)}
+.saved svg{color:var(--green);filter:drop-shadow(0 0 6px #71edc7b0)}
+.saveDone{animation:glow 1.2s ease-out}
+@keyframes glow{0%{background:#68dfb8;color:#0b2d20;box-shadow:0 0 0 7px #68dfb83d}}
+@media(prefers-reduced-motion:reduce){.saveDone{animation:none}}
+.undo small{font-size:11px;color:#c9cad7}
+aside button.item{width:100%;text-align:left}
+.item:not(.off):hover{background:#353742}
+.item .check svg{color:#191a1f}
+.machine .cut{max-width:135px}
+.item{gap:8px}
+aside{padding:21px;width:300px}
+aside select{width:100%;color:#f6f6fb;font:14px "Segoe UI",sans-serif}
+aside .part{padding-bottom:13px;margin-bottom:16px}
+aside .machine{margin-bottom:9px}
+aside h2{margin-bottom:18px}
+aside .peerChoice{margin-top:12px}
+#confirm{align-items:center;justify-content:center;padding:0}
+#confirm form{width:452px}
+#confirm .row{gap:8px}
+#confirm button{padding:0 12px}
+#confirm h2{margin-bottom:8px}
+#confirm p{margin-bottom:22px}
+#cases button{padding:8px 13px}
+#cases{gap:2px}
+footer a{color:#b5e9dc;text-underline-offset:3px}
+footer{font-size:14px}
+.clientmap{gap:0}
+.clientmap .group{--cap:120px}
+.clientmap .panel{aspect-ratio:16/9}
+.clientmap .bridge{height:138px}
+.clientmap .stand{height:19px}
+.clientmap .bridge svg{color:inherit}
+.tag{gap:6px}
+</style>
+<div class="wrap">
+<header><div class="row"><b>Switchly</b><span>Макет 03 · Сценарии</span></div>
+<nav id="cases" aria-label="Состояния макета">
+<button>Главная</button><button>Редактор</button><button>Раздельно</button><button>Нет связи</button><button>До запуска</button><button>Клиент</button><button>Ожидание</button><button>Подключено</button>
+</nav></header>
+<div id="viewport"><div id="board"><div class="window">
+<div id="view"></div>
+<div id="confirm" class="cover" hidden><form role="dialog" aria-modal="true" aria-labelledby="leaveTitle">
+<h2 id="leaveTitle">Сохранить изменения пресета?</h2><p>Сейчас действует последняя сохранённая схема.</p><div class="row"><button type="button" class="action" id="stay">Остаться</button><div class="grow"></div><button id="discard" type="button" class="action">Не сохранять</button><button class="action start" id="commit">Сохранить</button></div></form></div>
+<div id="tip" class="tip" role="status" hidden>Чтобы сменить роль, сначала остановите текущую.</div>
+<div id="cover" class="cover" hidden>
+<form role="dialog" aria-labelledby="editTitle" aria-modal="true">
+<h2 id="editTitle">Имя устройства</h2>
+<label for="alias">Как вас видят в Switchly</label>
+<input id="alias" autocomplete="off" spellcheck="false" required>
+<p>Другие устройства смогут найти вас по этому имени. Имя компьютера в Windows останется прежним.</p>
+<div class="row"><div class="grow"></div><button id="cancel" type="button" class="action">Отмена</button><button class="action start" id="save">Сохранить</button></div>
+</form>
+</div>
+</div></div></div>
+<footer>Сверху — примеры состояний. В окне можно выбрать пресет, изменить имя и после остановки сменить роль. В редакторе перетащите экран или нажмите ← и → в фокусе. Отмена — Ctrl+Z.<br>Демонстрация без подключения к устройствам. Сохранения действуют до перезагрузки. Остальные разделы и системные кнопки показаны для контекста.</footer>
+</div>
+<script>
+const paths={
+ home:'M3 10L12 3L21 10V21H15V14H9V21H3Z',
+ undo:'M10 4L4 10L10 16M4 10H14Q21 10 21 16V19',
+ save:'M4 3H17L21 7V21H3V3ZM8 3V9H16V3M8 21V14H16V21',
+ broken:'M8 11L5 14A4 4 0 0 0 11 20L14 17M11 7L14 4A4 4 0 0 1 20 10L17 13M4 4L20 20',
+ layout:'M3 4H21V20H3ZM12 4V20M12 12H21',
+  play:'M6 4L20 12L6 20Z',
+  host:'M4 4H20V11H4ZM4 14H20V21H4ZM7 7.5H8M7 17.5H8',
+  client:'M4 4H20V16H4ZM12 16V20M8 20H16M9 10H15M12 7L15 10L12 13',
+  link:'M9 7L12 4A5 5 0 0 1 20 12L17 15M15 17L12 20A5 5 0 0 1 4 12L7 9M8 16L16 8',
+  radio:'M8 7Q3 12 8 17M16 7Q21 12 16 17M5 4Q-3 12 5 20M19 4Q27 12 19 20M14 12A2 2 0 1 1 10 12A2 2 0 1 1 14 12',
+
+  screen:'M4 4H20Q22 4 22 6V16H2V6Q2 4 4 4M12 16V20M8 20H16',
+  screens:'M3 4H16V14H3ZM7 18H10M9 14V18M16 9H22V19H13V14',
+  cog:'M10 2H14L15 5L17 6L20 5L22 9L20 11V13L22 15L20 19L17 18L15 19L14 22H10L9 19L7 18L4 19L2 15L4 13V11L2 9L4 5L7 6L9 5ZM15.5 12A3.5 3.5 0 1 0 8.5 12A3.5 3.5 0 1 0 15.5 12',
+  clip:'M8 5H5V21H19V5H16M9 3H15V7H9ZM9 12H15M9 16H13',
+  updown:'M3 8H20L16 4M21 16H4L8 20',
+  minus:'M5 12H19',plus:'M5 12H19M12 5V19',close:'M5 5L19 19M5 19L19 5',max:'M5 5H19V19H5Z',
+  fit:'M3 9V4H9M15 4H21V9M3 15V20H9M21 15V20H15',
+  work:'M3 7H21V20H3ZM8 7V4H16V7M3 11Q12 15 21 11M12 12V14',
+  game:'M9 6H15C19 5 21 8 22 16C22 20 19 20 16 16H8C5 20 2 20 2 16C3 8 5 5 9 6ZM6 11H10M8 9V13M15 12H15.3M18 10H18.3',
+  edit:'M4 16L17 3L21 7L8 20L3 21ZM14 6L18 10',
+  hide:'M3 3L21 21M10 5Q17 4 22 12L19 16M6 7L2 12Q7 21 16 18M10 10A3 3 0 0 0 14 14',
+  move:'M12 2V22M2 12H22M9 5L12 2L15 5M9 19L12 22L15 19M5 9L2 12L5 15M19 9L22 12L19 15',
+  down:'M6 9L12 15L18 9',right:'M9 6L15 12L9 18',check:'M5 12L10 17L20 7',
+  cursor:'M5 3L21 13L14 14L10 21Z',stop:'M6 6H18V18H6Z',shield:'M12 2L21 6V11Q21 18 12 22Q3 18 3 11V6ZM8 12L11 15L16 10',
+  moon:'M20 15A9 9 0 0 1 9 3A9 9 0 1 0 20 15Z',
+  key:'M2 5H22V19H2ZM6 9H6.1M10 9H10.1M14 9H14.1M18 9H18.1M6 12H6.1M10 12H10.1M14 12H14.1M18 12H18.1M8 15H16'
+}
+const i=(name,w=18,fill='none')=>`<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="${fill}" stroke="currentColor" stroke-width="${name==='check'?2.5:1.7}" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${paths[name]}"/></svg>`
+const logo=color=>`<div class="brand"><svg width="31" height="31" viewBox="0 0 32 32" fill="none" stroke="${color}" stroke-width="4.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15V12Q4 8 8 8H25L20 3M28 17V20Q28 24 24 24H7L12 29"/></svg>Switchly</div>`
+const win=`<div class="win">${i('minus',16)}${i('max',16)}${i('close',16)}</div>`
+const pointer=`<svg class="pointer" width="31" height="35" viewBox="0 0 32 36"><path d="M4 3L28 19L17 20L11 31Z" fill="white" stroke="#252939" stroke-width="1.8" stroke-linejoin="round"/></svg>`
+const svg=body=>`<svg class="art" viewBox="0 0 300 180" preserveAspectRatio="none" aria-hidden="true">${body}</svg>`
+
+function landscape(id,local,vertical=false){
+ const c=local?['#103245','#228183','#a1f0cf','#60c9ad','#248e84','#145f64','#0c3847','#092733','#e3ffe3']:
+ ['#2a215d','#7955bb','#f7bfdf','#c389d2','#8f57b8','#5c3d94','#382764','#211d47','#fff1e7']
+ const grad=(key,a,b,d)=>`<linearGradient id="${key}${id}" x2="0" y2="1"><stop stop-color="${c[a]}"/><stop offset="55%" stop-color="${c[b]}"/><stop offset="100%" stop-color="${c[d]}"/></linearGradient>`
+ const stars=Array.from({length:42},(_,k)=>`<circle cx="${(k*53+5)%320}" cy="${(k*k*3+7*k+3)%73}" r="${k%6===1?.83:.48}" opacity="${.3+k%5*.1}"/>`).join('')
+ return `<svg class="art" viewBox="0 0 320 180" preserveAspectRatio="none" aria-hidden="true">
+ <defs>${grad('sky',0,1,2)}${grad('mist',3,4,5)}${grad('ridge',5,6,7)}</defs>
+ <rect width="320" height="180" fill="url(#sky${id})"/>
+ <g fill="white">${stars}</g>
+ <ellipse cx="225" cy="69" rx="${vertical?54:22}" ry="${vertical?17:22}" fill="${c[8]}"/>
+ <path d="M0 92L50 78L77 86L128 68L138 70L144 68L187 84L221 81L242 76L257 79L282 70L320 88V180H0Z" fill="${c[3]}"/>
+ <path d="M0 69L74 97L117 90L157 97L208 89L253 96L320 75V180H0Z" fill="url(#mist${id})"/>
+ <path d="M0 115L43 101L70 108L103 100L147 114L198 121L239 100L275 98L320 78V180H0Z" fill="${c[4]}"/>
+ <path d="M0 89Q24 95 56 116T130 126L199 107Q229 100 275 123L320 128V180H0Z" fill="url(#ridge${id})"/>
+ <path d="M0 153Q60 109 124 138T239 132L320 100V180H0Z" fill="${c[6]}"/>
+ <path d="M0 134Q85 159 130 152T251 147T320 137V180H0Z" fill="${c[7]}"/>
+ </svg>`
+}
+const $=selector=>document.querySelector(selector)
+const esc=value=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+let client=false,running=true,linked=true,alias='Дом',target='Студия',tipTimer
+const text=value=>`<span class="cut" title="${esc(value)}">${esc(value)}</span>`
+function header(){
+ const role=client?'клиента':'хост'
+ const status=running?(client?(linked?'Подключено':'Ожидание хоста'):'Хост работает'):client?'Клиент остановлен':'Хост остановлен'
+ return `<div class="bar">${logo('#80e6c3')}
+ <div class="idBlock"><button class="identity" id="identity" aria-label="Изменить имя устройства" title="Изменить имя в Switchly">
+ <span><small>Это устройство</small><b>${text(alias)}</b></span>${i('edit',16)}</button></div>
+ <div class="seg roles" aria-label="Роль устройства">${['Хост','Клиент'].map((label,k)=>`<button data-role="${k}" class="${client===!!k?'on':''}" aria-pressed="${client===!!k}" ${running&&client!==!!k?'aria-disabled="true" aria-describedby="tip"':''}>${i(k?'client':'host')}${label}</button>`).join('')}</div>
+ <div class="stat"><div class="dot" style="--dot:${running?linked?'var(--green)':'#f7c67b':'#9095a6'}"></div>${status}
+ <button id="run" class="action ${running?'stop':'start'}" ${client&&!running&&!target.trim()?'disabled':''}>${i(running?'stop':'play',16,'currentColor')}${running?'Остановить':'Запустить'} ${role}</button></div>${win}</div>`
+}
+
+const presets=[
+ {name:'Работа',icon:'work',ids:['pA','pB','lC'],keep:false},
+ {name:'Игры',icon:'game',ids:['pA','lB','lC'],keep:false},
+ {name:'Монтаж',icon:'layout',ids:['pA','lC','pB'],keep:false}
+]
+let active=0, draft=null, historyStack=[],saved=false, waitingAction=null, dragId=''
+const current=()=>draft||presets[active]
+const dirty=()=>draft!==null&&JSON.stringify(draft)!==JSON.stringify(presets[active])
+const countPeer=()=>presets[active].ids.filter(id=>id.startsWith('p')).length
+const engaged=()=>linked&&countPeer()>0
+const localOnly=()=>running&&!engaged()
+const restricted=()=>localOnly()&&presets[active].keep&&presets[active].ids.some(id=>id.startsWith('l'))
+function screens(){
+ const ids=current().ids
+ const gap=draft?16:24
+ const narrow=ids.length>=4
+ const w=ids.map(id=>id==='pA'?(draft?124:149):draft?(narrow?157:229):(narrow?247:313))
+ const receiving=presets[active].ids.includes('lC')?'lC':presets[active].ids.find(id=>id[0]==='l')
+ return `<div class="map" style="--gap:${gap}px">${ids.map((id,n)=>{
+  const local=id[0]==='l', vert=id==='pA', offline=!local&&!linked&&running
+  let end=n
+  while(ids[end+1]?.[0]===id[0])end++
+  const width=w.slice(n,end+1).reduce((a,b)=>a+b)+gap*(end-n)
+  const group=ids[n-1]?.[0]!==id[0]
+  const label=local?alias:'Студия'
+  return `<div class="screen ${local?'local':'peer'} ${offline?'missing':''}" style="width:${w[n]}px" data-id="${id}" ${draft?'tabindex="0" draggable="true"':''} aria-label="${esc(label)}, экран ${id[1]}">
+  <div class="panel ${vert?'vert':''}">${landscape(id,local,vert)}<span class="letter">${id[1]}</span>${!draft&&running&&id===receiving?pointer:''}</div><div class="stand"></div>
+  ${group?`<div class="group" style="width:${width}px;--cap:${Math.min(175,Math.max(64,width-68))}px"><div class="bracket"></div><div class="row">${text(label)}<span class="dim">· ${local?'Хост':'Клиент'}</span></div>${offline?`<div class="row lost">${i('broken',15)}Нет связи</div>`:''}</div>`:''}</div>`
+ }).join('')}</div>`
+}
+function list(local){
+ const missing=!local&&running&&!linked
+ const name=local?alias:'Студия'
+ return `<div class="part ${local?'local':'peer'} ${missing?'missing':''}"><div class="machine row">${i('screens',19)}<strong>${text(name)}</strong><span class="grow"></span><span class="dim">${local?'Хост · Этот ПК':missing?'Клиент · Нет связи':'Клиент'}</span></div>
+ ${(local?['lB','lC']:['pA','pB']).map(id=>{
+ const on=draft.ids.includes(id)
+ return `<button type="button" class="item ${on?'':'off'}" data-toggle="${id}" aria-pressed="${on}" aria-label="${esc(name)}, экран ${id[1]}">${i('screen',17)}Экран ${id[1]}<span class="grow"></span>${on?'':'<small>Вне пресета</small>'}<span class="check">${on?i('check',14):''}</span></button>`
+ }).join('')}</div>`
+}
+function inspector(){
+ return `<aside><h2>Экраны пресета</h2>${list(false)}${list(true)}
+ <label for="rule">Без активных клиентов</label><select id="rule" class="setting">
+ <option value="0">Правила Windows</option><option value="1" ${draft.keep?'selected':''}>Ограничения пресета</option></select>
+ <p>${draft.keep?'Доступны только экраны хоста из пресета. Если их нет, действуют правила Windows.':'Курсор может перейти на любой экран этого ПК, доступный в Windows.'}</p></aside>`
+}
+const plural=n=>n===1?"1 экран":n+" экрана"
+function hostView(){
+ const edit=!!draft,changed=dirty()
+ const cursor=presets[active].ids.includes('lC')?'C':presets[active].ids.includes('lB')?'B':''
+ const state=edit?`<div class="row info">${i('move',17)}Перетащите экраны в нужном порядке</div>`:
+ `<div class="row info">${running?`${i('cursor',17)} Мышь и клавиатура → <b style="color:var(--green)">${text(alias)}</b>${cursor?' · '+cursor:''}`:`${i('screens',18)}Предпросмотр · Хост остановлен`}</div>`
+ const note=localOnly()?(restricted()?'Действуют ограничения пресета на этом ПК.':'Действуют правила Windows. Доступны оба локальных экрана B и C.'):''
+ const mainTool=`<div class="tool"><h2>Пресеты</h2><div class="seg">${presets.map((p,k)=>`<button data-preset="${k}" aria-pressed="${active===k}" class="${active===k?'on':''}">${i(p.icon,17)}${p.name}</button>`).join('')}</div><div class="grow"></div>
+ <button class="action edit" id="edit">${i('edit',16)}Изменить пресет</button></div>`
+ const editTool=`<div class="tool editing"><button class="back" id="back" aria-label="На главную" title="На главную">${i('right',22)}</button><h2>${current().name}</h2><div class="grow"></div>
+ <div role="status" class="row ${changed?'dirty':'saved'}">${changed?'Есть изменения':saved?i('check',17)+'Пресет сохранён':''}</div>
+ <button id="undo" class="action undo" title="Отменить последнее действие (Ctrl+Z)" ${historyStack.length?'':'disabled'}>${i('undo',17)}Отменить <small>Ctrl+Z</small></button>
+ <button id="apply" class="action ${changed?'start':''} ${saved?'saveDone':''}" ${changed&&draft?.ids.length?'':'disabled'}>${i(saved?'check':'save',16)}Сохранить</button></div>`
+ return `<div class="editor">${edit?editTool:mainTool}<div class="canvas">${state}
+ ${edit?'':`<div class="row context">${i('screens',18)}${plural(current().ids.length)} в пресете</div>`}
+ ${screens()}
+ ${edit?`<div class="row dim hint">${!draft.ids.length?'Выберите хотя бы один экран':changed?'До сохранения действует прежняя схема':'Настройки дисплеев Windows не изменятся'}</div>`:note?`<div class="row alert">${i(linked?'screens':'broken',17)}${note}</div>`:''}
+ </div></div>${edit?inspector():''}`
+}
+function clientView(){
+ const machine=local=>`<div class="screen ${!local&&!linked&&running?'missing':''} ${local?'local':'peer'}">
+ <div class="panel">${landscape(local?2:0,local)}${linked&&!local?pointer:''}</div><div class="stand"></div>
+ <div class="group"><div class="bracket"></div><div class="row">${local?text(alias):'<span id="targetName" class="cut">'+esc(target.trim()||'Не выбран')+'</span>'}<span class="dim">· ${local?'Клиент':'Хост'}</span></div>${!local&&running&&!linked?'<div class="row lost">'+i('radio',15)+'Ожидание</div>':''}</div></div>`
+ return `<div class="editor"><div class="tool"><h2>Подключение к хосту</h2><div class="grow"></div>
+ <div class="row dim">${i('client',17)}Режим клиента</div></div>
+ <div class="canvas">
+ <div class="row info">${i(running?linked?'link':'radio':'cursor')}${running?linked?'Соединение установлено':'Клиент запущен · Ожидание в фоне':'Клиент остановлен · Локальное управление'}</div>
+ <div class="map clientmap">${machine(false)}<div class="bridge ${linked?'active':''}">${i(linked?'link':running?'radio':'updown',25)}</div>${machine(true)}</div>
+ <div class="explain">${running?linked?'Мышь и клавиатура хоста управляют этим устройством при переходе курсора.':'Пока хост недоступен, вы можете работать как обычно. Клиент продолжит ждать в фоне.':'Укажите имя хоста и нажмите «Запустить клиента». Хост можно включить позже.'}</div>
+ </div></div>
+ <aside><h2>Параметры клиента</h2>
+ <div class="part"><label for="target">Имя хоста</label><input id="target" autocomplete="off" spellcheck="false" value="${esc(target)}" ${running?'disabled':''}>
+ <p>${running?'Чтобы выбрать другой хост, остановите клиента.':'Выберите доверенное устройство или укажите имя вручную.'}</p></div>
+ <h3>Доверенные устройства</h3>
+ <button class="peerChoice" ${running?'disabled':''}>${i('shield',21)}<span>Студия<small>${linked?'Подключено':'Сопряжение сохранено'}</small></span><span class="grow"></span>${i(target.trim()==='Студия'?'check':'right',17)}</button>
+ <div class="part"></div>
+ <h3>Экраны</h3><p style="margin-top:9px">Расположение экранов и пресеты настраиваются на хосте.</p></aside>`
+}
+
+function beginEdit(){
+ draft=structuredClone(presets[active])
+ historyStack=[]
+ saved=false
+ render()
+}
+function change(fn){
+ const old=structuredClone(draft)
+ fn(draft)
+ if(JSON.stringify(old)===JSON.stringify(draft))return
+ historyStack.push(old)
+ saved=false
+ render()
+}
+function undo(){
+ if(!draft||!historyStack.length)return
+ draft=historyStack.pop()
+ saved=false
+ render()
+}
+function saveDraft(){
+ if(!dirty()||!draft.ids.length)return
+ presets[active]=structuredClone(draft)
+ historyStack=[]
+ saved=true
+ render()
+}
+function leave(fn){
+ if(dirty()){
+  waitingAction=fn
+  $('#confirm').hidden=false
+  $('#view').inert=true
+  $('#commit').disabled=!draft.ids.length
+  $('#stay').focus()
+  return
+ }
+ draft=null
+ saved=false
+ historyStack=[]
+ fn()
+}
+function resolveExit(choice){
+ $('#confirm').hidden=true
+ $('#view').inert=false
+ const next=waitingAction
+ waitingAction=null
+ if(choice==='stay'){$('#back').focus();return}
+ if(choice==='commit'){
+  saveDraft()
+  $('#tip').textContent='✓ Пресет сохранён'
+ }
+ draft=null
+ leave(next)
+ if(choice==='commit'){
+  const tip=$('#tip')
+  tip.hidden=false
+  tip.style.color='var(--green)'
+  clearTimeout(tipTimer)
+  tipTimer=setTimeout(()=>{tip.hidden=true},2200)
+ }
+}
+$('#stay').onclick=()=>resolveExit('stay')
+$('#discard').onclick=()=>resolveExit('discard')
+$('#confirm form').onsubmit=e=>{e.preventDefault();resolveExit('commit')}
+function move(id,at){
+ if(at<0||at>=draft.ids.length||!draft.ids.includes(id))return
+ change(d=>{d.ids.splice(d.ids.indexOf(id),1);d.ids.splice(at,0,id)})
+ document.querySelector(`[data-id="${id}"]`)?.focus()
+}
+function bindEdit(){
+ $('#back').onclick=()=>leave(render)
+ $('#undo').onclick=undo
+ $('#apply').onclick=saveDraft
+ $('#rule').onchange=e=>change(d=>d.keep=e.target.value==='1')
+ document.querySelectorAll('[data-toggle]').forEach(b=>b.onclick=()=>{
+  const id=b.dataset.toggle
+  change(d=>{if(d.ids.includes(id))d.ids=d.ids.filter(k=>k!==id);else d.ids.push(id)})
+  $(`[data-toggle="${id}"]`).focus()
+ })
+ document.querySelectorAll('[data-id]').forEach(b=>{
+  const id=b.dataset.id
+  b.onkeydown=e=>{
+   if(!['ArrowLeft','ArrowRight'].includes(e.key))return
+   e.preventDefault()
+   move(id,draft.ids.indexOf(id)+(e.key==='ArrowRight'?1:-1))
+  }
+  b.ondragstart=e=>{dragId=id;e.dataTransfer.setData('text/plain',id);b.classList.add('moving')}
+  b.ondragover=e=>{if(dragId){e.preventDefault();if(id!==dragId)b.classList.add('over')}}
+  b.ondragleave=()=>b.classList.remove('over')
+  b.ondragend=()=>{dragId='';b.classList.remove('moving');document.querySelectorAll('.over').forEach(el=>el.classList.remove('over'))}
+  b.ondrop=e=>{if(dragId){e.preventDefault();move(dragId,draft.ids.indexOf(id));dragId=''}}
+ })
+}
+document.addEventListener('keydown',e=>{
+ if(!$('#confirm').hidden){if(e.key==='Escape')resolveExit('stay');return}
+ if(!draft||!$('#cover').hidden||e.target.tagName==='INPUT')return
+ if(e.ctrlKey&&e.code==='KeyZ'&&!e.shiftKey){e.preventDefault();undo()}
+ if(e.key==='Escape')leave(render)
+})
+function render(){
+ $('#tip').hidden=true
+ const icons=client?['clip','key','shield']:['link','clip','key','shield']
+ const status=linked?(client?'Хост подключён':'1 клиент подключён'):!running?'Нет соединения':client?'Ожидание хоста':'Нет подключённых клиентов'
+ $('#view').innerHTML=header()+`<main><div class="rail">
+ <button id="home" class="${draft?'':'current'}" aria-label="Главная" title="Главная">${i('home',21)}</button>
+ ${client?'':`<button id="railEdit" class="${draft?'current':''}" aria-label="Редактор пресета" title="Редактор пресета">${i('screens',22)}</button>`}
+ <div class="break"></div>${icons.map(name=>`<div>${i(name,21)}</div>`).join('')}<div class="grow"></div><div>${i('cog',21)}</div></div>
+ ${client?clientView():hostView()}</main>
+ <div class="bottom">${i('link',17)}${status}<span class="divider"></span>${i(client?'client':'screens',17)}${client?'Клиент':`Пресет «${presets[active].name}»`}<span class="grow"></span>${i('clip',17)} Буфер обмена · ${(client?linked:engaged())?'В обе стороны':'Приостановлен'}</div>`
+ $('#home').onclick=()=>leave(render)
+ if(!client){
+  $('#railEdit').onclick=()=>{if(!draft)beginEdit()}
+  if(draft)bindEdit()
+  else $('#edit').onclick=beginEdit
+ }
+ $('#identity').onclick=openName
+ $('#run').onclick=()=>{
+  running=!running
+  linked=!client&&running
+  render()
+ }
+ document.querySelectorAll('[data-role]').forEach(b=>{
+  const blocked=()=>running&&client!==!!Number(b.dataset.role)
+  function showRoleTip(){
+   $('#tip').textContent='Чтобы сменить роль, сначала остановите текущую.'
+   $('#tip').style.color=''
+   $('#tip').hidden=false
+  }
+  b.onmouseenter=b.onfocus=()=>{if(blocked())showRoleTip()}
+  b.onmouseleave=b.onblur=()=>$('#tip').hidden=true
+  b.onclick=()=>{
+   if(blocked()){
+    showRoleTip()
+    clearTimeout(tipTimer)
+    tipTimer=setTimeout(()=>$('#tip').hidden=true,2800)
+   }else if(!running){leave(()=>{client=!!Number(b.dataset.role);render()})}
+  }
+ })
+ document.querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>{active=Number(b.dataset.preset);render()})
+ if(client&&!running){
+  $('#target').oninput=e=>{
+    target=e.target.value
+    $('#run').disabled=!target.trim()
+    $('#targetName').textContent=target.trim()||'Не выбран'
+    $('.peerChoice svg:last-child').outerHTML=i(target.trim()==='Студия'?'check':'right',17)
+  }
+  $('.peerChoice').onclick=()=>{target='Студия';render()}
+ }
+ mark()
+}
+
+function mark(){
+ const selected=client?linked?7:running?6:5:draft?1:!running?4:!linked?3:active===2?2:0
+ document.querySelectorAll('#cases button').forEach((b,k)=>b.setAttribute('aria-pressed',selected===k))
+}
+function openName(){
+ $('#cover').hidden=false
+ $('#view').inert=true
+ $('#alias').value=alias
+ $('#save').disabled=false
+ $('#alias').select()
+ mark()
+}
+function closeName(){
+ $('#cover').hidden=true
+ $('#view').inert=false
+ render()
+ $('#identity').focus()
+}
+$('#alias').oninput=e=>$('#save').disabled=!e.target.value.trim()
+$('#cancel').onclick=closeName
+$('#cover').onclick=e=>{if(e.target===$('#cover'))closeName()}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#cover').hidden)closeName()})
+$('#cover form').onsubmit=e=>{
+ e.preventDefault()
+ if(!$('#alias').value.trim())return
+ alias=$('#alias').value.trim()
+ closeName()
+}
+
+document.querySelectorAll('#cases button').forEach((b,k)=>b.onclick=()=>{
+ if(waitingAction)return
+ if(!$('#cover').hidden)closeName()
+ if(k===1&&!client){if(!draft)beginEdit();return}
+ leave(()=>{
+  client=k>=5
+  running=![4,5].includes(k)
+  linked=[0,1,2,7].includes(k)
+  if(k===7||!target.trim())target='Студия'
+  if(k===2)active=2
+  if(k===0||k===3)active=0
+  if(k===1)beginEdit()
+  else render()
+ })
+})
+function fit(){
+ const ratio=$('#viewport').clientWidth/1232
+ $('#board').style.transform='scale('+ratio+')'
+ $('#viewport').style.height=764*ratio+'px'
+}
+window.addEventListener('resize',fit)
+render()
+fit()
+</script>
+</html>
