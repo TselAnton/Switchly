@@ -125,8 +125,60 @@ fn app_window() -> Option<(
     }
 }
 
+// Isolated English Windows guests only. Report booleans, never the contents of the edit box.
+static HOVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static SHIFTED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+fn input_probe() {
+    use std::{ptr::null_mut, sync::atomic::Ordering};
+    use windows_sys::{
+        Win32::UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
+        w,
+    };
+    unsafe {
+        let hwnd = CreateWindowExW(
+            WS_EX_TOPMOST,
+            w!("EDIT"),
+            w!(""),
+            WS_POPUP | WS_VISIBLE | ES_MULTILINE as u32,
+            0,
+            100,
+            350,
+            250,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            std::ptr::null(),
+        );
+        assert!(!hwnd.is_null());
+        let mut msg = MSG::default();
+        while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+            if msg.hwnd == hwnd {
+                match msg.message {
+                    WM_MOUSEMOVE => {
+                        TrackMouseEvent(&mut TRACKMOUSEEVENT {
+                            cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                            dwFlags: TME_HOVER,
+                            hwndTrack: hwnd,
+                            dwHoverTime: 120,
+                        });
+                    }
+                    0x02A1 => HOVER.store(true, Ordering::Relaxed), // WM_MOUSEHOVER
+                    WM_CHAR if msg.wParam == b'>' as usize => {
+                        SHIFTED.fetch_add(1, Ordering::Relaxed);
+                    }
+                    _ => {}
+                }
+            }
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+}
 fn fixture(cmd: &str, param: &str) -> Result<()> {
     match cmd {
+        "probe" => {
+            std::thread::spawn(input_probe);
+        }
         "window" => {
             ensure!(DESKTOP.get().is_some_and(|r| r["restored"] == true));
             let exe = std::path::PathBuf::from(std::env::var("LOCALAPPDATA")?)
@@ -216,7 +268,9 @@ fn observe(state: &mut serde_json::Value) {
             state["window"] = serde_json::json!([r.left, r.top]);
         }
         state["sequence"] = GetClipboardSequenceNumber().into();
-        for (key, vk) in [("f8", 0x77), ("shift", 16), ("button", 1)] {
+        state["hover"] = HOVER.load(std::sync::atomic::Ordering::Relaxed).into();
+        state["shifted"] = SHIFTED.load(std::sync::atomic::Ordering::Relaxed).into();
+        for (key, vk) in [("dot", 0xbe), ("f8", 0x77), ("shift", 16), ("button", 1)] {
             state[key] = (GetAsyncKeyState(vk) < 0).into();
         }
     }

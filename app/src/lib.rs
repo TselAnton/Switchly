@@ -1,4 +1,5 @@
 pub mod book;
+pub mod channel;
 pub mod clipboard;
 pub mod diagnostics;
 pub mod discovery;

@@ -94,6 +94,8 @@ class Node:
             self.event("key", key={"type": "qcode", "data": code}, down=down)
 
         other("center")
+        if not disconnect:
+            other("probe")
         key(True, "shift")
         time.sleep(.2)
         self("edge")
@@ -120,11 +122,25 @@ class Node:
                 self.qmp("set_link", {"name":"nic", "up":True})
             return
         key(False)
+        wait_for(lambda: other()["hover"], 4)
         self.event("btn", down=True, button="left")
         wait_for(lambda: other()["button"] and other()["shift"], 5)
         self.event("btn", down=False, button="left")
         key(False, "shift")
         wait_for(lambda: not any(other()[k] for k in ("button", "shift", "f8")), 4)
+        # Both Shift keys pressed after crossing. The US guest produces > on the
+        # same physical key that produces a comma on a Russian keyboard.
+        for expected, modifier in enumerate(("shift", "shift_r"), 1):
+            key(True, modifier)
+            key(True, "dot")
+            try:
+                wait_for(lambda: other()["shifted"] == expected, 4)
+                require(other()["shift"] and other()["dot"], "Missing client chord")
+                require(not self()["shift"] and not self()["dot"], "Chord leaked to host")
+            finally:
+                key(False, "dot")
+                key(False, modifier)
+            wait_for(lambda: not other()["shift"] and not other()["dot"], 4)
         for _ in range(12):
             move(-12)
         key(True)

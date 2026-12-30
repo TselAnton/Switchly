@@ -548,8 +548,31 @@ aside{padding:17px 17px 9px;width:316px}
 html,body{height:100%;overflow:hidden;user-select:none}
 #board,.window{width:100%;height:100%;border-radius:0}
 #board{display:block}
-#view{display:grid;grid-template-rows:82px minmax(0,1fr) 48px;height:100%}
+#view{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:82px minmax(0,1fr) 48px;height:100%}
 main{height:auto;min-height:0}
+.bar,.stat,.bottom,main{min-width:0}
+.stat [role=status]{overflow:hidden;text-overflow:ellipsis}
+.stat .dot,#run,.rail{flex-shrink:0}
+.bottom select{max-width:24vw}
+@media(max-width:1139px){
+ .bar{grid-template-columns:143px 174px auto minmax(0,1fr) 110px;padding-inline:16px}
+ .identity{width:165px}
+ .identity .cut{max-width:116px}
+ .roles button{width:94px;padding:0 9px}
+ .win{gap:22px}
+ .stat{gap:8px}
+ #run{padding-inline:12px;margin-left:4px}
+ .bottom{padding-inline:16px}
+}
+@media(max-width:1000px){
+ .bar{grid-template-columns:56px minmax(104px,1fr) auto minmax(215px,2fr) 96px}
+ .brand{font-size:0}
+ .identity{width:100%}
+ .identity>span{min-width:0}
+ .roles button{width:82px}
+ .win{gap:16px}
+ .bottom{gap:5px;flex-wrap:wrap;overflow:auto}
+}
 #error{position:absolute;left:50%;bottom:60px;transform:translateX(-50%);padding:12px 22px;border-radius:12px;background:#633441;z-index:500}
 .find14{position:relative;display:flex;align-items:center;color:var(--dim)}
 .find14 input{border-radius:9px;background:#202127;border:1px solid #393b45;width:266px;height:38px;font-size:14px;color:#f1f2f7;padding:0 12px 0 38px}
@@ -1631,12 +1654,12 @@ function drawJournal(){
  list.onscroll=()=>{if(index&&list.scrollTop+list.clientHeight>=list.scrollHeight-150)more()}
 }
 function settings(){
- return title06(menu.cog,`<span class="version">Switchly ${esc(state.version)}</span>`)+`<div class="panel06 settingGroup">
+ return title06(menu.cog,`<span class="version">Switchly${state.develop?'Dev':''} ${esc(state.version)}</span>`)+`<div class="panel06 settingGroup">
  ${row('screens','Имя устройства',text(alias),button('name','Изменить','edit'))}
  ${row('play','Открывать Switchly при входе в Windows','Запускать приложение для текущего пользователя.',toggleBtn('autorun',autorun,'Автозапуск приложения'))}
  ${row('radio','Запускать выбранную роль при открытии','Сейчас выбрана роль «'+(client?'Клиент':'Хост')+'».',toggleBtn('starts',starts,'Автоматический запуск роли'))}
  ${row('folder','Технические логи','На этом компьютере · до 5 дней · до 20 МБ всего',button('logs','Открыть логи','folder'),'local')}
- </div><div class="panel06 settingsFoot">${row('download','Обновления','Проверка автоматическая. Загрузка после подтверждения.',button('update','Проверить','right'),'local')}</div>`+
+ </div><div class="panel06 settingsFoot">${state.develop?row('download','Тестовая сборка','Новые сборки доступны в GitHub Actions.','','local'):row('download','Обновления','Проверка автоматическая. Загрузка после подтверждения.',button('update','Проверить','right'),'local')}</div>`+
  note('Крестик скрывает окно в трей. Чтобы завершить работу, выберите «Выход» в меню трея.')
 }
 function moveTo(dest){
@@ -1892,7 +1915,13 @@ document.addEventListener('keydown',e=>{
  if(e.code==='KeyZ'){e.preventDefault();undo()}
  if(e.code==='KeyS'){e.preventDefault();saveLayout()}
 })
-window.addEventListener('resize',()=>{if($('#stage'))frame()})
+let resizeFrame=0
+window.addEventListener('resize',()=>{
+ if(!resizeFrame)resizeFrame=requestAnimationFrame(()=>{
+  resizeFrame=0
+  if($('#stage')&&!drag)frame()
+ })
+})
 send('ready')
 </script>
 </html>

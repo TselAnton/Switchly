@@ -44,7 +44,10 @@ pub struct Trust {
 impl Store {
     pub fn local() -> Result<Self> {
         let base = PathBuf::from(std::env::var("LOCALAPPDATA")?);
-        Self::open(base.join("SwitchlyData"), base.join("Switchly/data"))
+        Self::open(
+            base.join(crate::channel::data_dir()),
+            base.join(crate::channel::ID).join("data"),
+        )
     }
     pub fn open(data: PathBuf, private: PathBuf) -> Result<Self> {
         fs::create_dir_all(&data)?;

@@ -18,7 +18,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 use switchly::{book::Book, service::Service, store::Store};
-use wry::{Rect, WebView, WebViewBuilder, dpi::*};
+use wry::{WebView, WebViewBuilder};
 
 #[derive(Deserialize)]
 struct Command {
@@ -74,7 +74,6 @@ pub struct Desktop {
     store: Store,
     ready: bool,
     last: String,
-    size: [u32; 2],
     refresh: Instant,
     exit: bool,
     smoke: u8,
@@ -110,7 +109,9 @@ impl Desktop {
                 }
             })
             .with_html(include_str!("../ui/index.html"))
-            .build_as_child(cc)?;
+            // Wry tracks WM_SIZE and WM_MOVING on the native parent, including
+            // during Win32's modal drag loop when eframe cannot run a tick.
+            .build(cc)?;
         trace("web");
         if service.settings.launch(false) == Some(true)
             && let Err(e) = service.start()
@@ -133,7 +134,6 @@ impl Desktop {
             store,
             ready: false,
             last: String::new(),
-            size: [0, 0],
             refresh: Instant::now(),
             exit: false,
             smoke: 0,
@@ -159,7 +159,7 @@ impl Desktop {
             .requests
             .front()
             .map(|r| json!({"name":r.name,"code":r.code,"waiting":r.waiting()}));
-        json!({"logFailure":self.log_failure,"offer":self.updates.offer.as_ref().map(|v|&v.version),"version":env!("CARGO_PKG_VERSION"),"settings":s.settings,"book":self.book,"hosts":hosts,"local":s.local,"running":s.state.role.is_some(),"peers":peers,"trust":s.trust.peers,"request":request,"status":s.status})
+        json!({"logFailure":self.log_failure,"offer":self.updates.offer.as_ref().map(|v|&v.version),"version":switchly::channel::version(),"develop":switchly::channel::DEVELOP,"settings":s.settings,"book":self.book,"hosts":hosts,"local":s.local,"running":s.state.role.is_some(),"peers":peers,"trust":s.trust.peers,"request":request,"status":s.status})
     }
     fn command(&mut self, ctx: &egui::Context, cmd: Command) -> Result<()> {
         if crate::smoke() {
@@ -324,15 +324,6 @@ impl Desktop {
         }
         if self.exit {
             return Ok(());
-        }
-        let size = ctx.screen_rect().size() * ctx.pixels_per_point();
-        let size = [size.x as u32, size.y as u32];
-        if size != self.size && !size.contains(&0) {
-            self.web.set_bounds(Rect {
-                position: PhysicalPosition::new(0, 0).into(),
-                size: PhysicalSize::new(size[0], size[1]).into(),
-            })?;
-            self.size = size;
         }
         if self.smoke == 1 {
             trace("show");

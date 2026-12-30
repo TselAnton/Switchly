@@ -1,4 +1,4 @@
-param([string]$Directory='dist',[string]$Version='0.1.2',[string]$Id='Switchly')
+param([string]$Directory='dist',[string]$Version='0.1.3',[string]$Id='Switchly')
 $ErrorActionPreference='Stop'
 $setup=Get-Item -LiteralPath (Join-Path $Directory "$Id-win-Setup.exe")
 if ($setup.Length -lt 100000) { throw 'Setup is empty' }

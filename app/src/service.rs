@@ -190,7 +190,9 @@ pub struct Service {
     pub local: Vec<Display>,
     next: Instant,
     refresh: Instant,
+    display_scan: Option<oneshot::Receiver<Vec<Display>>>,
     capture: Option<Capture>,
+    routed_sessions: BTreeMap<String, usize>,
     tiles: Vec<Tile>,
     epoch: u64,
     suspended: bool,
@@ -220,8 +222,10 @@ impl Service {
             run: None,
             local: monitors::enumerate(),
             next: Instant::now(),
-            refresh: Instant::now(),
+            refresh: Instant::now() + Duration::from_secs(2),
+            display_scan: None,
             capture: None,
+            routed_sessions: Default::default(),
             tiles: vec![],
             epoch: 0,
             suspended: false,
@@ -337,6 +341,7 @@ impl Service {
     }
     pub fn stop(&mut self) {
         self.capture = None;
+        self.routed_sessions.clear();
         self.tiles.clear();
         for (id, peer) in &self.peers {
             self.diagnostics.ended(id, &peer.name, End::Manual)
@@ -473,14 +478,29 @@ impl Service {
                 })
             })
             .unwrap_or_default();
-        if next == self.tiles {
+        // A reconnect can replace a QUIC stream between UI polls without
+        // changing a single tile. Never keep sending to the previous session.
+        let sessions: BTreeMap<_, _> = self
+            .peers
+            .iter()
+            .filter(|(id, _)| next.iter().any(|t| &t.peer == *id))
+            .map(|(id, p)| (id.clone(), p.link.conn.stable_id()))
+            .collect();
+        if next == self.tiles && sessions == self.routed_sessions {
             return Ok(());
         }
+        let replaced = sessions.iter().any(|(id, serial)| {
+            self.routed_sessions
+                .get(id)
+                .is_some_and(|old| old != serial)
+        });
         if !next.is_empty()
+            && !replaced
             && let Some(c) = &self.capture
         {
             c.update(next.clone(), links)?;
             self.tiles = next;
+            self.routed_sessions = sessions;
             return Ok(());
         }
         self.capture = None;
@@ -497,6 +517,7 @@ impl Service {
             self.tiles = next;
             self.state.route = switchly_rules::Route::Managed;
         }
+        self.routed_sessions = sessions;
         Ok(())
     }
     pub fn power(&mut self, suspended: bool) {
@@ -551,8 +572,24 @@ impl Service {
                 self.status = e.to_string()
             }
         }
-        if self.refresh <= Instant::now() {
-            self.local = monitors::enumerate();
+        // Display driver queries can stall a window move across monitors.
+        // Consume only completed scans and keep at most one in flight.
+        if let Some(scan) = &mut self.display_scan {
+            match scan.try_recv() {
+                Ok(displays) => {
+                    self.local = displays;
+                    self.display_scan = None;
+                }
+                Err(oneshot::error::TryRecvError::Closed) => self.display_scan = None,
+                Err(oneshot::error::TryRecvError::Empty) => {}
+            }
+        }
+        if self.display_scan.is_none() && self.refresh <= Instant::now() {
+            let (tx, rx) = oneshot::channel();
+            self.runtime.spawn_blocking(move || {
+                let _ = tx.send(monitors::enumerate());
+            });
+            self.display_scan = Some(rx);
             self.refresh = Instant::now() + Duration::from_secs(2);
         }
         if self.capture.as_ref().is_some_and(Capture::stopped) {

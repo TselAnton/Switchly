@@ -16,7 +16,11 @@ use windows_sys::{
 
 pub fn startup(on: bool) -> Result<()> {
     let path = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-    let name = w!("Switchly");
+    let name = if switchly::channel::DEVELOP {
+        w!("SwitchlyDev")
+    } else {
+        w!("Switchly")
+    };
     // Only this application's current-user value is changed on an explicit settings change.
     let result = if on {
         let value: Vec<_> = format!("\"{}\" --login\0", std::env::current_exe()?.display())
@@ -96,14 +100,14 @@ impl Tray {
             let class = WNDCLASSW {
                 lpfnWndProc: Some(procedure),
                 hInstance: module,
-                lpszClassName: w!("SwitchlyTray"),
+                lpszClassName: switchly::channel::TRAY,
                 ..Default::default()
             };
             ensure!(RegisterClassW(&class) != 0);
             let win = CreateWindowExW(
                 WS_EX_TOOLWINDOW,
                 class.lpszClassName,
-                w!("SwitchlyTray"),
+                switchly::channel::TRAY,
                 0,
                 0,
                 0,
@@ -138,11 +142,9 @@ impl Tray {
                 !icon.hIcon.is_null(),
                 "Не удалось загрузить значок Switchly"
             );
-            for (u, c) in icon
-                .szTip
-                .iter_mut()
-                .zip("Switchly · Pause — вернуть управление".encode_utf16())
-            {
+            for (u, c) in icon.szTip.iter_mut().zip(
+                format!("{} · Pause — вернуть управление", switchly::channel::ID).encode_utf16(),
+            ) {
                 *u = c
             }
             ensure!(
@@ -169,7 +171,7 @@ impl Tray {
                     label.as_ptr(),
                 );
             };
-            add(1, "Открыть Switchly", false);
+            add(1, &format!("Открыть {}", switchly::channel::ID), false);
             add(
                 2,
                 if running {

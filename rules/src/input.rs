@@ -15,6 +15,14 @@ impl Held {
     pub fn dragging(&self) -> bool {
         self.0.iter().any(|c| matches!(c, Control::Button(_)))
     }
+    /// Only reconcile local buttons. Suppressed remote presses cannot be
+    /// observed via the host's async button state.
+    pub fn reconcile_buttons(&mut self, mut pressed: impl FnMut(u8) -> bool) {
+        self.0.retain(|control| match control {
+            Control::Button(i) => pressed(*i),
+            Control::Key(..) => true,
+        });
+    }
     pub fn track(&mut self, event: Action) {
         if let Action::Press(c, down) = event {
             if down {
