@@ -32,6 +32,23 @@ const fs=require('node:fs');
  assert.equal(await dragRequests(),2);
  const click=q=>p.locator(q).first().click();
  const count=q=>p.locator(q).count();
+ const checkFit=async()=>{
+  for(const [width,height] of [[1030,567],[1030,555],[1100,625],[1148,676]]){
+   await p.setViewportSize({width,height});
+   const outside=await p.evaluate(()=>[...document.querySelectorAll('.bar button,.bar .dot,.bar [role=status],.bottom button,.rail button,.tool button,.zoom button')].filter(el=>{
+    const r=el.getBoundingClientRect();
+    return r.width && (r.left<0 || r.right>innerWidth+.5 || r.bottom>innerHeight+.5);
+   }).map(el=>el.id||el.title||el.textContent));
+   assert.deepEqual(outside,[], 'Controls outside '+width+'x'+height+': '+outside.join(','));
+   const hit=await p.evaluate(()=>['#run','.win [data-do="min"]','.win [data-do="max"]','#trayX','.bottom [data-go="clip"]','#fit'].every(q=>{
+    const el=document.querySelector(q);
+    if(!el)return true;
+    const r=el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+   }));
+   assert(hit,'Window controls must be clickable at '+width+'x'+height);
+  }
+ };
  const checkLogs=async()=>{
   const before=await p.locator('.stat [role=status]').textContent();
   await click('#nav-cog');
@@ -101,6 +118,7 @@ const fs=require('node:fs');
  assert.equal(await p.evaluate(()=>sent.at(-1).type),'start');
  state.running=true;state.settings.client=true;state.settings.target='Студия';
  await sync();
+ await checkFit();
  assert(await p.locator('[data-role="0"]').isDisabled());
  await p.locator('[data-role="0"]').click({force:true});
  assert.equal(await count('.connection'),1);
@@ -125,6 +143,7 @@ const fs=require('node:fs');
  assert.equal(await count('#railEdit'),0);
  state.settings.client=false;state.peers=[{id:'peer',name:'Ноутбук',screens:[display('c',0,0,1080,1920,1)]}];state.trust={peer:'Ноутбук'};
  await sync();
+ await checkFit();
  await click('#nav-shield');await click('[data-revoke]');
  state.offer="0.2.0";await sync();await click('[data-do="cancel"]');
  await click('[data-do="cancel"]');
@@ -194,6 +213,15 @@ const fs=require('node:fs');
  assert.deepEqual(await p.evaluate(()=>drafts.map(d=>d.name)),['Изменённый','Игры','Третий']);
  assert.equal(await writes(),saved);
  await p.reload();await sync();
+ const shortName=state.settings.name;
+ state.settings.name='Рабочий компьютер с длинным именем';
+ await sync();
+ await checkFit();
+ await p.setViewportSize({width:1030,height:567});
+ await p.screenshot({path:'.tools/host-minimum.png'});
+ await p.setViewportSize({width:1148,height:676});
+ state.settings.name=shortName;
+ await sync();
  await click('#nav-journal');
  for(let i=0;i<2;i++)await p.evaluate(rows=>window.appendJournal(rows,0),batch);
  assert.equal(await p.evaluate(()=>history14.length),180);

@@ -7,6 +7,9 @@ pub fn encode(action: Action) -> Option<INPUT> {
             if !(1..=127).contains(&scan) {
                 return None;
             }
+            // A 0.1.2 host can mark Right Shift as extended. E0 36
+            // is not a standalone Right Shift scan code for SendInput.
+            let extended = extended && scan != 0x36;
             return Some(INPUT {
                 r#type: INPUT_KEYBOARD,
                 Anonymous: INPUT_0 {
@@ -55,6 +58,61 @@ pub fn encode(action: Action) -> Option<INPUT> {
         },
     })
 }
+// Address the centre of the destination pixel on the whole virtual desktop.
+// Win32 absolute motion uses 16-bit coordinates, including on monitors left of primary.
+fn absolute_move((x, y): (i32, i32), (left, top, w, h): (i32, i32, i32, i32)) -> Option<INPUT> {
+    fn axis(pos: i32, origin: i32, span: i32) -> Option<i32> {
+        let offset = i64::from(pos) - i64::from(origin);
+        (0..i64::from(span))
+            .contains(&offset)
+            .then(|| ((offset * 65536 + 32768) / i64::from(span)) as i32)
+    }
+    Some(INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dx: axis(x, left, w)?,
+                dy: axis(y, top, h)?,
+                dwFlags: MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
+                ..Default::default()
+            },
+        },
+    })
+}
+
+pub(crate) fn move_pointer(p: (i32, i32)) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+    let desktop = unsafe {
+        (
+            GetSystemMetrics(SM_XVIRTUALSCREEN),
+            GetSystemMetrics(SM_YVIRTUALSCREEN),
+            GetSystemMetrics(SM_CXVIRTUALSCREEN),
+            GetSystemMetrics(SM_CYVIRTUALSCREEN),
+        )
+    };
+    let Some(input) = absolute_move(p, desktop) else {
+        return false;
+    };
+    unsafe { SendInput(1, &input, size_of::<INPUT>() as i32) == 1 }
+}
+
+#[test]
+fn virtual_desktop_motion_reaches_each_pixel() {
+    let desktop = (-1920, -240, 4480, 1680);
+    for x in -1920..2560 {
+        let input = absolute_move((x, -240), desktop).unwrap();
+        let m = unsafe { input.Anonymous.mi };
+        assert_eq!(
+            m.dwFlags,
+            MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK
+        );
+        assert_eq!(m.dx * 4480 / 65536 - 1920, x);
+        assert_eq!(m.dy * 1680 / 65536, 0);
+    }
+    assert!(absolute_move((2560, 1439), desktop).is_none());
+    assert!(absolute_move((1, 1), (0, 0, 0, 0)).is_none());
+}
+
 pub fn apply(action: Action) -> bool {
     let Some(input) = encode(action) else {
         return false;

@@ -28,6 +28,20 @@ fn dropped_mouse_up_recovered_locally() {
 }
 
 #[test]
+fn lost_release_does_not_block_edges_or_cancel_real_drags() {
+    let mut held = Held::default();
+    let shift = Action::Press(Control::Key(54, false), true);
+    held.track(shift);
+    held.track(Action::Press(Control::Button(0), true));
+    held.track(Action::Press(Control::Button(4), true));
+    held.reconcile_buttons(|i| i == 4);
+    assert!(held.dragging());
+    held.reconcile_buttons(|_| false);
+    assert!(!held.dragging());
+    assert_eq!(held.modifiers(), vec![shift]);
+}
+
+#[test]
 fn wait_for_preexisting_press_and_suppress_repeat() {
     let mut gate = Gate::default();
     assert!(!gate.ready(true));
