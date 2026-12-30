@@ -1,6 +1,16 @@
 # Блокировка Windows и сетевой ввод
 
-[Вопрос владельца](../raw/2026-12-30-session-lock.md) · 30.12.2026. Исследование, без изменения [D-31](spec.md) или состава выпуска.
+[Первоначальная оценка](../raw/2026-12-30-session-lock.md) · 30.12.2026. [Решение владельца от 31.12.2026](../raw/2026-12-31-lock-scope.md) — поддержка экрана блокировки относится к 0.2.0, D-119. Состав дополнения к [утверждённым требованиям к дисплеям](https://github.com/TselAnton/Switchly/blob/b93558d1a3d219d1b908b14fd1f4ea56e5b0687e/wiki/spec.md#активные-дисплеи-для-020) уточняется. Изменения в приложении не выполнены.
+
+## Три разных сценария
+
+| Состояние клиента | Что хотел бы сделать пользователь с хоста | Статус |
+| --- | --- | --- |
+| Ноутбук [заблокирован](https://support.microsoft.com/ru-ru/accounts-billing/security/user-account-access-in-windows) после Win+L или по таймеру | Использовать общую мышь и клавиатуру на экране входа и пройти обычную проверку Windows. Открытые приложения сохраняются. | Цель 0.2.0. Проверить возврат к прежнему сеансу на тестовой паре. |
+| Windows запрашивает [повышение прав UAC](https://learn.microsoft.com/ru-ru/windows/security/application-security/application-control/user-account-control/how-it-works) | При запуске установщика ответить на запрос согласия или пройти требуемую проверку администратора. Права определяет Windows. | Отдельная возможность. При включении в план проверить также отмену запроса и возврат к приложению. |
+| ПК перезагрузили, Windows показывает экран первого входа | На ранее сопряжённой паре с доступной сетью использовать общую клавиатуру до запуска приложений пользователя. [Системные службы](https://learn.microsoft.com/ru-ru/dotnet/framework/windows-services/introduction-to-windows-service-applications) могут запускаться на этой стадии. | Отдельная возможность. Требует отдельной проверки после перезагрузки без предварительного локального входа. |
+
+[BIOS/UEFI](https://learn.microsoft.com/ru-ru/windows/client-management/advanced-troubleshooting-boot-problems) и [предзагрузочный запрос BitLocker](https://learn.microsoft.com/ru-ru/windows/security/operating-system-security/data-protection/bitlocker/operations-guide) предшествуют работе приложения Windows. В рассматриваемые сценарии не входят. Блокировка самого хоста также требует отдельного решения. Нельзя считать ввод с хоста автоматическим разрешением на вход, повышением прав или разрешением хранить данные аутентификации.
 
 **Реализуемость.** Управление заблокированным клиентом в Windows реализуемо. [Microsoft PowerToys Mouse Without Borders](https://learn.microsoft.com/en-us/windows/powertoys/mouse-without-borders) документирует поддержку экрана блокировки через службу и предупреждает о дополнительных рисках. [Участники проекта Deskflow](https://github.com/deskflow/deskflow/discussions/10051) описывают роль службы Windows и запуск ядра от SYSTEM. [Заблокированный хост](https://github.com/deskflow/deskflow/discussions/9683) — отдельный сценарий. Поведение конкретной установки владельца не проверялось.
 
