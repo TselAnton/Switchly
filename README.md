@@ -58,7 +58,7 @@
 | [Архитектура](wiki/architecture.md) | Передача событий, обнаружение компьютеров и доверие |
 | [Проектная вики](wiki/index.md) | Все разделы, источники решений и журнал изменений |
 
-[Работа с ветками и pull request](CONTRIBUTING.md) · [Выпуск и подпись обновлений](wiki/updates.md)
+[История изменений](CHANGELOG.md) · [Работа с ветками и pull request](CONTRIBUTING.md) · [Выпуск и подпись обновлений](wiki/updates.md)
 
 ## Сборка Windows x64
 
