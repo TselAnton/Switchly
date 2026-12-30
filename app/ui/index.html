@@ -1631,12 +1631,12 @@ function drawJournal(){
  list.onscroll=()=>{if(index&&list.scrollTop+list.clientHeight>=list.scrollHeight-150)more()}
 }
 function settings(){
- return title06(menu.cog,`<span class="version">Switchly ${esc(state.version)}</span>`)+`<div class="panel06 settingGroup">
+ return title06(menu.cog,`<span class="version">Switchly${state.develop?'Dev':''} ${esc(state.version)}</span>`)+`<div class="panel06 settingGroup">
  ${row('screens','Имя устройства',text(alias),button('name','Изменить','edit'))}
  ${row('play','Открывать Switchly при входе в Windows','Запускать приложение для текущего пользователя.',toggleBtn('autorun',autorun,'Автозапуск приложения'))}
  ${row('radio','Запускать выбранную роль при открытии','Сейчас выбрана роль «'+(client?'Клиент':'Хост')+'».',toggleBtn('starts',starts,'Автоматический запуск роли'))}
  ${row('folder','Технические логи','На этом компьютере · до 5 дней · до 20 МБ всего',button('logs','Открыть логи','folder'),'local')}
- </div><div class="panel06 settingsFoot">${row('download','Обновления','Проверка автоматическая. Загрузка после подтверждения.',button('update','Проверить','right'),'local')}</div>`+
+ </div><div class="panel06 settingsFoot">${state.develop?row('download','Тестовая сборка','Новые сборки доступны в GitHub Actions.','','local'):row('download','Обновления','Проверка автоматическая. Загрузка после подтверждения.',button('update','Проверить','right'),'local')}</div>`+
  note('Крестик скрывает окно в трей. Чтобы завершить работу, выберите «Выход» в меню трея.')
 }
 function moveTo(dest){

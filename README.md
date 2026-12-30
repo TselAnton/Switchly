@@ -60,6 +60,12 @@
 
 [История изменений](CHANGELOG.md) · [Работа с ветками и pull request](CONTRIBUTING.md) · [Выпуск и подпись обновлений](wiki/updates.md)
 
+## Тестовые сборки из develop
+
+Откройте [запуски GitHub Actions для develop](https://github.com/TselAnton/Switchly/actions?query=branch%3Adevelop+event%3Apush), выберите успешный **SwitchlyDev installer** для нужного коммита и в разделе **Artifacts** скачайте SwitchlyDev-win-x64. Для скачивания войдите в GitHub. Архив доступен 14 дней. Внутри находятся установщик, версия и коммит в BUILD.txt и контрольная сумма в SHA256SUMS.txt.
+
+Перед запуском сравните результат `Get-FileHash .\SwitchlyDev-win-Setup.exe` с SHA256SUMS.txt. Закройте стабильную копию через трей. У SwitchlyDev свой профиль, поэтому компьютеры нужно сопрячь заново. Включайте автозапуск только для одной копии. Одновременно запускать обе версии нельзя. Тестовая сборка не запрашивает стабильные обновления. Следующий установщик скачайте из Actions.
+
 ## Сборка Windows x64
 
 Из корня проекта в PowerShell с Rust stable, rustfmt, clippy и MinGW-w64 в PATH для x86_64-pc-windows-gnu выполните `./scripts/check.ps1`. Запуск после проверки — `.\target\release\switchly.exe`.

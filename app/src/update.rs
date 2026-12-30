@@ -189,9 +189,21 @@ impl Default for Updates {
         }
     }
 }
+#[cfg(all(test, feature = "develop"))]
+#[test]
+fn develop_skips_stable_updates() {
+    let mut updates = Updates::default();
+    for manual in [false, true] {
+        updates.check(manual);
+        assert!(updates.pending.is_none());
+    }
+    assert!(updates.consent("1.0.0").is_err());
+}
+
 impl Updates {
     pub fn check(&mut self, manual: bool) {
-        if self.pending.is_some()
+        if crate::channel::DEVELOP
+            || self.pending.is_some()
             || (!manual
                 && (self.offer.is_some()
                     || self.next > std::time::Instant::now()
@@ -208,7 +220,9 @@ impl Updates {
     }
     pub fn consent(&mut self, version: &str) -> Result<()> {
         ensure!(
-            self.pending.is_none() && self.offer.as_ref().is_some_and(|v| v.version == version),
+            !crate::channel::DEVELOP
+                && self.pending.is_none()
+                && self.offer.as_ref().is_some_and(|v| v.version == version),
             "Предложение уже недоступно"
         );
         let offer = self.offer.take().unwrap();

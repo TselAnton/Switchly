@@ -1,0 +1,57 @@
+name: SwitchlyDev installer
+
+on:
+  push:
+    branches: [develop]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Windows x64 installer
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Prepare Rust, Windows SDK and Velopack
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
+          if ($LASTEXITCODE) { throw 'Rust installation failed' }
+          $sdk = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Directory -Filter '10.*' |
+            Where-Object { Test-Path "$($_.FullName)\x64\rc.exe" } |
+            Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+          if (!$sdk) { throw 'Windows SDK resource compiler missing' }
+          "$($sdk.FullName)\x64" >> $env:GITHUB_PATH
+          dotnet tool install vpk --version 1.2.161 --tool-path "$env:RUNNER_TEMP\vpk"
+          if ($LASTEXITCODE) { throw 'Velopack installation failed' }
+          "$env:RUNNER_TEMP\vpk" >> $env:GITHUB_PATH
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/develop
+          key: switchly-dev-msvc-${{ hashFiles('Cargo.lock') }}
+      - name: Test, build and verify package
+        id: pack
+        shell: pwsh
+        run: ./scripts/develop.ps1 -RunNumber $env:GITHUB_RUN_NUMBER -Attempt $env:GITHUB_RUN_ATTEMPT
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SwitchlyDev-win-x64-${{ github.run_number }}-${{ github.run_attempt }}
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            ${{ steps.pack.outputs.directory }}/SwitchlyDev-win-Setup.exe
+            ${{ steps.pack.outputs.directory }}/BUILD.txt
+            ${{ steps.pack.outputs.directory }}/SHA256SUMS.txt

@@ -159,7 +159,7 @@ impl Desktop {
             .requests
             .front()
             .map(|r| json!({"name":r.name,"code":r.code,"waiting":r.waiting()}));
-        json!({"logFailure":self.log_failure,"offer":self.updates.offer.as_ref().map(|v|&v.version),"version":env!("CARGO_PKG_VERSION"),"settings":s.settings,"book":self.book,"hosts":hosts,"local":s.local,"running":s.state.role.is_some(),"peers":peers,"trust":s.trust.peers,"request":request,"status":s.status})
+        json!({"logFailure":self.log_failure,"offer":self.updates.offer.as_ref().map(|v|&v.version),"version":switchly::channel::version(),"develop":switchly::channel::DEVELOP,"settings":s.settings,"book":self.book,"hosts":hosts,"local":s.local,"running":s.state.role.is_some(),"peers":peers,"trust":s.trust.peers,"request":request,"status":s.status})
     }
     fn command(&mut self, ctx: &egui::Context, cmd: Command) -> Result<()> {
         if crate::smoke() {
