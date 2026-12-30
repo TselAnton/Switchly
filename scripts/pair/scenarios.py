@@ -29,6 +29,30 @@ def wait_for(predicate, timeout=25):
     raise TimeoutError("Condition did not become true in time")
 
 
+def config_probe(guest):
+    value = guest("config").get("ccd")
+    require(value in ("verified","inventory","validate","apply","mismatch"), "Invalid display probe result")
+    return value
+
+
+def picker_baseline(host):
+    """Single-display control. Only categorical results cross the serial port."""
+    def expect(command, expected, managed=True):
+        def complete(state):
+            require(state["managed"] == managed, f"Unexpected route at {command}")
+            if state["picker"] == "pending":
+                return False
+            require(state["picker"] == expected, f"Picker failed at {command}")
+            return True
+        if not complete(host(command)):
+            wait_for(lambda: complete(host()))
+    expect("pick", "primary", managed=False)
+    expect("layout", "primary")
+    expect("pick_cancel", "cancelled")
+    expect("pick", "primary")
+    expect("pick_ok", "accepted")
+
+
 def pair(a, b, report, vm):
     def step(label):
         report(label)
@@ -112,8 +136,12 @@ def pair(a, b, report, vm):
         b("text 2")
         time.sleep(.6)
         require(a()["content"] == 1 and b()["content"] == 2, "Clipboard leaked")
-    step("activate layout without copying previous data")
-    a("layout")
+    step("activate layout without copying previous data" +
+         (" and check Windows 10 folder picker before and after" if vm else ""))
+    if vm:
+        picker_baseline(a)
+    else:
+        a("layout")
     check_policy(True, True)
     require(a()["managed"], "Capture did not start")
     if vm:
@@ -235,13 +263,17 @@ def pair(a, b, report, vm):
     require(b()["trusted"] == 0, "Trust not revoked")
     b("start")
     accept()
-    step("swap roles, reconnect and transfer")
+    step("swap roles, reconnect and transfer" +
+         (" and check Windows 11 folder picker before and after activation" if vm else ""))
     for p in (a, b):
         p("stop")
     b("host")
     a("client")
     reconnect()
-    b("layout")
+    if vm:
+        picker_baseline(b)
+    else:
+        b("layout")
     check_policy(True, True)
     if vm:
         b("text 90")

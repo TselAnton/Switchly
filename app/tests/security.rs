@@ -99,6 +99,9 @@ async fn handshake_matrix() -> anyhow::Result<()> {
         })
         .await?;
         assert_eq!((x.is_ok(), y.is_ok()), (success, success));
+        if let (Ok(client), Ok(host)) = (x, y) {
+            assert_eq!(client.display_session, host.display_session);
+        }
         assert_eq!(codes, other);
         assert_eq!(codes.is_empty(), known);
     }
@@ -118,7 +121,7 @@ async fn invalid_framing_and_version_do_not_poison_reconnect() -> anyhow::Result
     });
     let (a, b) = (a?, b?);
     let (mut tx, _rx) = a.open_bi().await?;
-    write(&mut tx, &(99, c.prove(&binding(&a)?, false, "Client")?)).await?;
+    write(&mut tx, &(1, c.prove(&binding(&a)?, false, "Client")?)).await?;
     let side = Side {
         me: &h,
         name: "Host",
@@ -132,6 +135,7 @@ async fn invalid_framing_and_version_do_not_poison_reconnect() -> anyhow::Result
     .err()
     .unwrap();
     assert!(err.to_string().contains("версия"), "{err}");
+    assert!(err.to_string().contains("Обновите"), "{err}");
     for n in [65536u32, 65537, 5] {
         let mut s = a.open_uni().await?;
         s.write_all(&n.to_be_bytes()).await?;

@@ -165,6 +165,8 @@ const fs=require('node:fs');
  state.request=null;await sync();
  await click('#railEdit');
  await click('[data-do="create"]');
+ assert.equal(await count('#rule,#ruleInfo,#help08,.rule08'),0);
+ assert.doesNotMatch(await p.locator('aside').innerText(),/Без клиентов|Только из пресета/);
  assert.equal(await count('.tile'),3);
  await p.locator('#presetName').fill('Работа');
  await p.keyboard.press('Control+s');
@@ -200,6 +202,7 @@ const fs=require('node:fs');
  assert.equal(await count('.entry10'),2);
  // AC-59. A tray selection reuses the live editor. Relaunch loads only committed data.
  state.book=await p.evaluate(()=>sent.filter(m=>m.type==='book').at(-1).data);
+ assert(state.book.presets.every(p=>!Object.hasOwn(p,'keep')));
  const writes=()=>p.evaluate(()=>sent.filter(m=>m.type==='book').length);
  const saved=await writes();
  await click('[data-open="0"]');
@@ -213,6 +216,14 @@ const fs=require('node:fs');
  assert.deepEqual(await p.evaluate(()=>drafts.map(d=>d.name)),['Изменённый','Игры','Третий']);
  assert.equal(await writes(),saved);
  await p.reload();await sync();
+ const peers=state.peers;
+ state.peers=[];
+ state.book.presets.forEach((p,n)=>p.keep=n===0);
+ await p.reload();await sync();
+ assert.doesNotMatch(await p.locator('body').innerText(),/Все экраны хоста|Только экраны пресета/);
+ assert(await p.evaluate(()=>presets.every(p=>!Object.hasOwn(p,'keep'))));
+ state.peers=peers;
+ await sync();
  const shortName=state.settings.name;
  state.settings.name='Рабочий компьютер с длинным именем';
  await sync();
@@ -231,18 +242,34 @@ const fs=require('node:fs');
  assert.deepEqual(await p.evaluate(()=>drafts.map(d=>d.name)),['Работа','Игры']);
  assert.equal(await count('.draft10'),0);
  assert.equal(await writes(),0);
+ for(const n of [0,1]){
+   await click('[data-open="'+n+'"]');
+   const initial=await p.evaluate(()=>JSON.stringify(data().at));
+   await click('[data-toggle]');
+   await click('#undo');
+   assert.equal(await p.evaluate(()=>JSON.stringify(data().at)),initial);
+   assert.equal(await writes(),n);
+   await p.locator('#presetName').fill('Обновлённый '+n);
+   await click('#apply');
+   const updated=await p.evaluate(()=>sent.filter(m=>m.type==='book').at(-1).data);
+   assert.equal(updated.active,state.book.active);
+   assert.deepEqual(updated.presets.map(row=>row.id),state.book.presets.map(row=>row.id));
+   assert(updated.presets.every(row=>!Object.hasOwn(row,'keep')));
+   assert.equal(updated.presets[n].name,'Обновлённый '+n);
+   await click('#back');
+ }
  state.book.active=state.book.presets[1].id;
  await sync();
  await click('[data-remove="1"]'); await click('[data-do="cancel"]');
  assert.equal(await count('.entry10'),2);
  await click('[data-remove="1"]');await click('[data-do="deletePreset"]');
  assert.equal(await count('.entry10'),1);
+ assert(await p.evaluate(()=>sent.filter(m=>m.type==='book').at(-1).data.presets.every(p=>!Object.hasOwn(p,'keep'))));
  await click('[data-remove="0"]');await click('[data-do="deletePreset"]');
  assert.equal(await count('.entry10'),0);
  assert(await p.evaluate(()=>{
  const old=screen('p',{number:2,id:'new',rect:{x:0,y:0,w:900,h:900}},true)
- screens.p1.live=false;presets=[{keep:true,at:{p1:[0,0],l1:[0,100]}}];active=0
- return !enabled() && old!=='p1'
+ return old!=='p1'
  }));
  assert.deepEqual(errors,[]);
  console.log('UI checks OK');

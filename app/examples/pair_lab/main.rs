@@ -1,5 +1,7 @@
 //! Guest only. No test interface is linked into Switchly.exe.
+mod config;
 mod control;
+mod picker;
 use anyhow::{Result, ensure};
 use arboard::{Clipboard, ImageData};
 use std::{fs::OpenOptions, io::BufReader, os::windows::fs::OpenOptionsExt, path::Path};
@@ -16,6 +18,7 @@ use windows_sys::Win32::{
 const PIXELS: [u8; 8] = [200, 50, 30, 255, 10, 90, 255, 255];
 const MARK: &str = "Switchly 🖱\r\nПривет 世界 ";
 static DESKTOP: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+static CCD: std::sync::OnceLock<&str> = std::sync::OnceLock::new();
 
 fn run_bounded(
     command: &mut std::process::Command,
@@ -176,6 +179,12 @@ fn input_probe() {
 }
 fn fixture(cmd: &str, param: &str) -> Result<()> {
     match cmd {
+        "config" => {
+            let status = config::guest_probe().err().unwrap_or("verified");
+            ensure!(CCD.set(status).is_ok());
+        }
+        "pick" => picker::open(),
+        "pick_ok" | "pick_cancel" => picker::close(cmd == "pick_ok")?,
         "probe" => {
             std::thread::spawn(input_probe);
         }
@@ -240,6 +249,10 @@ fn fixture(cmd: &str, param: &str) -> Result<()> {
     Ok(())
 }
 fn observe(state: &mut serde_json::Value) {
+    state["picker"] = picker::status().into();
+    if let Some(status) = CCD.get() {
+        state["ccd"] = (*status).into();
+    }
     if let Some(desktop) = DESKTOP.get() {
         state["desktop"] = desktop.clone();
     }

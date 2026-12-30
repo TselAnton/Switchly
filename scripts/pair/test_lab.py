@@ -10,6 +10,49 @@ from scenarios import permissions, wait_for, verify_codes
 
 
 class LabTests(unittest.TestCase):
+    def test_slow_boot_budget_is_only_for_vm_greeting(self):
+        from run import Node
+        for qmp, expected in [(None,30),(object(),1800)]:
+            deadlines = []
+            def read(timeout=12):
+                deadlines.append(timeout)
+                return b"SWNODE 10" if len(deadlines)==1 else b"{}"
+            node=Node(10,lambda data:None,read,qmp)
+            node()
+            self.assertEqual(deadlines,[expected,12])
+
+    def test_ccd_result_is_separate_from_input_and_never_a_path(self):
+        from scenarios import config_probe
+        self.assertEqual(config_probe(lambda cmd: {"ccd":"verified"}),"verified")
+        for status in ("inventory","validate","apply","mismatch"):
+            self.assertEqual(config_probe(lambda cmd: {"ccd":status}),status)
+        for value in (None, "unverified", "unexpected text"):
+            with self.assertRaises(AssertionError):
+                config_probe(lambda cmd: {"ccd":value})
+
+    def test_picker_spans_activation_and_reopens_without_paths(self):
+        from scenarios import picker_baseline
+        calls = []
+        def guest(command="state"):
+            calls.append(command)
+            result = {"pick_ok": "accepted", "pick_cancel": "cancelled"}.get(command, "primary")
+            return {"picker": result, "managed": "layout" in calls}
+        picker_baseline(guest)
+        self.assertEqual([c for c in calls if c != "state"],
+                         ["pick", "layout", "pick_cancel", "pick", "pick_ok"])
+        for bad in ("missing", "offscreen", "cancelled", None):
+            with self.subTest(bad=bad), self.assertRaises(AssertionError):
+                picker_baseline(lambda command="state": {"picker": bad, "managed": False})
+        for lost in (3, 4, 5):
+            calls.clear()
+            def drop(command="state"):
+                state = guest(command)
+                if len(calls) == lost:
+                    state["managed"] = False
+                return state
+            with self.subTest(lost=lost), self.assertRaises(AssertionError):
+                picker_baseline(drop)
+
     def test_only_private_point_to_point_ethernet(self):
         a, b = [network(n, (20001, 20002)) for n in (10, 11)]
         self.assertIn("udp=127.0.0.1:20002,localaddr=127.0.0.1:20001", a)

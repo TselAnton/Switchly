@@ -20,7 +20,7 @@ use std::{
 use switchly_rules::{
     Role, Startup,
     display::{Display, Tile},
-    wire::{Packet, valid_screens},
+    wire::{Catalog, DisplayFailure, DisplayResult, DisplaySession, Packet, RequestState},
 };
 use tokio::{
     runtime::Runtime,
@@ -145,6 +145,9 @@ pub struct Peer {
     pub clip: crate::clipboard::Channel,
     pub name: String,
     pub screens: Vec<Display>,
+    pub available: Vec<Display>,
+    pub displays: DisplaySession,
+    pub display_result: Option<DisplayResult>,
     link: Link,
 }
 impl Drop for Peer {
@@ -153,9 +156,10 @@ impl Drop for Peer {
     }
 }
 enum Notice {
+    DisplayResult(String, usize, DisplayResult),
     Ask(Request),
     Ready(String, Peer, oneshot::Sender<()>),
-    Screens(String, usize, Vec<Display>),
+    Screens(String, usize, Catalog),
     Failed(String),
 }
 struct Run {
@@ -403,6 +407,14 @@ impl Service {
     }
     fn handle(&mut self, notice: Notice) -> Result<()> {
         match notice {
+            Notice::DisplayResult(id, serial, result) => {
+                if let Some(peer) = self.peers.get_mut(&id)
+                    && peer.link.conn.stable_id() == serial
+                    && peer.displays.accept(&result)
+                {
+                    peer.display_result = Some(result);
+                }
+            }
             Notice::Ask(r) => self.requests.push_back(r),
             Notice::Failed(e) => self.status = e,
             Notice::Ready(id, peer, ack) => {
@@ -436,7 +448,10 @@ impl Service {
                 if let Some(peer) = self.peers.get_mut(&id)
                     && peer.link.conn.stable_id() == serial
                 {
-                    peer.screens = list
+                    peer.available = list
+                        .available()
+                        .ok_or_else(|| anyhow::anyhow!("Неверный список экранов"))?;
+                    peer.screens = list.active
                 }
             }
         }
@@ -468,7 +483,7 @@ impl Service {
         let next = book
             .current()
             .map(|p| {
-                switchly_rules::layout::effective(&p.tiles, p.keep, |t| {
+                switchly_rules::layout::effective(&p.tiles, |t| {
                     let list = if t.peer == "local" {
                         &self.local
                     } else {
@@ -678,10 +693,22 @@ impl Context {
         let (ack, accepted) = oneshot::channel();
         let clip = crate::clipboard::Channel::default();
         let end = Arc::new(std::sync::OnceLock::new());
+        let responses = sender.clone();
+        let mut requests = DisplaySession::new(Role::Client, session.display_session);
         let peer = Peer {
+            displays: DisplaySession::new(
+                if pin.is_some() {
+                    Role::Client
+                } else {
+                    Role::Host
+                },
+                session.display_session,
+            ),
+            display_result: None,
             clip: clip.clone(),
             name: session.name.clone(),
             screens: vec![],
+            available: vec![],
             link: Link {
                 end: end.clone(),
                 name: session.name.clone(),
@@ -697,7 +724,10 @@ impl Context {
         let mut recv = session.recv;
         let mut send = session.send;
         let mut playback = Playback::new(session.name, self.log.clone());
-        let local = monitors::enumerate();
+        let local = Catalog {
+            active: monitors::enumerate(),
+            excluded: vec![],
+        };
         pair::write(&mut send, &Packet::Screens(local.clone())).await?;
         let (screens_tx, mut screens_rx) = tokio::sync::watch::channel(local.clone());
         let sender = async {
@@ -709,8 +739,9 @@ impl Context {
                 p=outgoing.recv()=>p.ok_or_else(||anyhow::anyhow!("Остановлено"))?,
                 _=tick.tick()=>{
                 n+=1;
-                if n%5==0 && let Ok(screens)=tokio::task::spawn_blocking(monitors::enumerate).await && screens!=previous{
-                screens_tx.send_replace(screens.clone());previous=screens.clone();Packet::Screens(screens)
+                if n%5==0 && let Ok(screens)=tokio::task::spawn_blocking(monitors::enumerate).await && screens!=previous.active{
+                previous.active=screens;
+                screens_tx.send_replace(previous.clone());Packet::Screens(previous.clone())
                 }else{Packet::Ping}
                 }
                 };
@@ -731,6 +762,44 @@ impl Context {
                 let packet: Packet =
                     timeout(Duration::from_millis(1800), pair::read(&mut recv)).await??;
                 match packet {
+                    Packet::Select(request) => {
+                        ensure!(self.settings.client);
+                        let current = screens_rx.borrow().clone();
+                        let available = current
+                            .available()
+                            .ok_or_else(|| anyhow::anyhow!("Неверный список экранов"))?;
+                        let state = requests.receive(&request, &available);
+                        if state == RequestState::Stale
+                            || request.session != session.display_session
+                        {
+                            continue;
+                        }
+                        // Until the client has a local recovery helper, refuse all changes.
+                        let failure =
+                            if matches!(state, RequestState::Invalid | RequestState::Unavailable) {
+                                DisplayFailure::Unavailable
+                            } else {
+                                DisplayFailure::RecoveryUnavailable
+                            };
+                        responses
+                            .try_send(Packet::DisplayResult(DisplayResult {
+                                session: request.session,
+                                revision: request.revision,
+                                actual: current.active,
+                                failure: Some(failure),
+                            }))
+                            .map_err(|_| anyhow::anyhow!("Очередь заполнена"))?;
+                    }
+                    Packet::DisplayResult(result) => {
+                        ensure!(!self.settings.client);
+                        self.tx
+                            .try_send(Notice::DisplayResult(
+                                session.id.clone(),
+                                conn.stable_id(),
+                                result,
+                            ))
+                            .map_err(|_| anyhow::anyhow!("Очередь заполнена"))?;
+                    }
                     Packet::Ping => {}
                     Packet::Policy {
                         mode,
@@ -742,14 +811,14 @@ impl Context {
                         labels.lock().unwrap().publish(codes);
                     }
                     Packet::Screens(list) => {
-                        ensure!(valid_screens(&list));
+                        ensure!(list.available().is_some());
                         self.tx
                             .try_send(Notice::Screens(session.id.clone(), conn.stable_id(), list))
                             .map_err(|_| anyhow::anyhow!("Очередь заполнена"))?;
                     }
                     Packet::Input(f) => {
                         ensure!(self.settings.client);
-                        playback.accept(f, &screens_rx.borrow_and_update())?
+                        playback.accept(f, &screens_rx.borrow_and_update().active)?
                     }
                 }
             }
@@ -852,7 +921,7 @@ async fn two_endpoints_pair_exchange_and_reconnect() -> Result<()> {
                 assert!(timeout(Duration::from_millis(50), hr.recv()).await.is_err());
                 right.answer(true);
             }
-            let Some(Notice::Ready(hid, hp, ha)) = hr.recv().await else {
+            let Some(Notice::Ready(hid, mut hp, ha)) = hr.recv().await else {
                 anyhow::bail!("no host session")
             };
             let Some(Notice::Ready(cid, cp, ca)) = cr.recv().await else {
@@ -870,12 +939,32 @@ async fn two_endpoints_pair_exchange_and_reconnect() -> Result<()> {
             });
             ha.send(()).unwrap();
             ca.send(()).unwrap();
-            for events in [&mut hr, &mut cr] {
+            for (index, events) in [&mut hr, &mut cr].into_iter().enumerate() {
                 let Some(Notice::Screens(_, _, screens)) = events.recv().await else {
                     anyhow::bail!("no inventory")
                 };
-                assert!(!screens.is_empty());
+                assert!(!screens.active.is_empty());
+                if index == 0 {
+                    let request = hp
+                        .displays
+                        .issue(
+                            1,
+                            vec![screens.active[0].id.clone()],
+                            &screens.available().unwrap(),
+                        )
+                        .unwrap();
+                    assert!(hp.link.enqueue(Packet::Select(request)));
+                }
             }
+            let Some(Notice::DisplayResult(_, serial, result)) = hr.recv().await else {
+                anyhow::bail!("no display response")
+            };
+            assert_eq!(serial, hp.link.conn.stable_id());
+            assert!(hp.displays.accept(&result));
+            assert!(matches!(
+                result.failure,
+                Some(DisplayFailure::RecoveryUnavailable)
+            ));
             assert!(!hp.clip.state().1.receive && !cp.clip.state().1.send);
             Ok::<_, anyhow::Error>(())
         };

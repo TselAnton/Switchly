@@ -80,6 +80,9 @@ const local=path=>require('node:url').pathToFileURL(require('node:path').resolve
   await compare(['.bar','.rail','.bottom','.list10','.entry10','.open10','.keys10','.mini10']);
   for(const k of [0,1]){
    for(const page of [ref,app])await page.locator('[data-open="'+k+'"]').click();
+   // C-50 removes exactly one row from mockup 14. Keep all geometry comparisons.
+   assert.equal(await app.locator('.rule08,#rule,#ruleInfo,#help08').count(),0);
+   await ref.locator('aside .rule08').evaluate(el=>el.remove());
    await compare(['.bar','.rail','.bottom','.tool','#stage','.stage .tile',k===0?'#labels':'.span','#identify','#presetName','aside','.machineList','.machine','.tile .tagName']);
    for(const q of ['.stage .local','.stage .peer']){
     const colors=p=>p.locator(q).first().evaluate(el=>getComputedStyle(el).getPropertyValue('--color').trim().toLowerCase());

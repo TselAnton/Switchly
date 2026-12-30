@@ -3,6 +3,8 @@ use crate::{
     input::Action,
 };
 use serde::{Deserialize, Serialize};
+mod displays;
+pub use displays::*;
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Frame {
     pub epoch: u64,
@@ -43,7 +45,9 @@ pub fn valid_screens(list: &[Display]) -> bool {
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub enum Packet {
-    Screens(Vec<Display>),
+    Select(Selection),
+    DisplayResult(DisplayResult),
+    Screens(Catalog),
     Input(Frame),
     Ping,
     Policy {

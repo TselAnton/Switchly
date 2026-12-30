@@ -14,7 +14,7 @@ import threading
 import time
 
 from lab import ROOT, LAB, disk, media, vm_args, prepare, staging, check_space, digest, graphics_runtime
-from scenarios import window_drag, installed, pair, wait_for, require
+from scenarios import window_drag, installed, pair, wait_for, require, config_probe
 
 
 def serial_reader(conn):
@@ -71,7 +71,7 @@ class Node:
         self.read = read
         self.qmp = qmp
         # Two cold Windows boots can overlap on one mechanical disk.
-        require(read(900 if qmp else 30) == f"SWNODE {node}".encode(), "Wrong node")
+        require(read(1800 if qmp else 30) == f"SWNODE {node}".encode(), "Wrong node")
 
     def __call__(self, command="state"):
         self.send((command+"\n").encode())
@@ -287,7 +287,7 @@ def report_path(vm, graphics=False):
     return ROOT / "artifacts" / ("pair-vm.json" if vm else "pair-local.json")
 
 
-def run(vm, setup=False, graphics=False):
+def run(vm, setup=False, graphics=False, displays=False):
     report = report_path(vm,graphics)
     data = begin_report(report,vm)
     data["graphics_diagnostic"]=graphics
@@ -326,6 +326,14 @@ def run(vm, setup=False, graphics=False):
                 (path / ".switchly-local").touch()
                 a, b = [stack.enter_context(local(n,path)) for n in (10,11)]
             pair(a,b,step,vm)
+            if displays:
+                step("check temporary Windows display API on unchanged guest mode")
+                data["ccd"] = {}
+                for node in (a, b):
+                    data["ccd"][node.node] = config_probe(node)
+                    record("running")
+                require(all(value == "verified" for value in data["ccd"].values()),
+                        "Guest driver did not verify the temporary mode")
             if setup:
                 step("install packaged release and restore window on each guest")
                 data["desktop"]={}
@@ -352,7 +360,7 @@ def run(vm, setup=False, graphics=False):
 
 if __name__=="__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["graphics","begin-graphics","setup","begin","prepare","local","vm","install10","install11"])
+    parser.add_argument("mode", choices=["graphics","begin-graphics","setup","begin","prepare","local","vm","displays","install10","install11"])
     mode = parser.parse_args().mode
     if mode.startswith("begin"):
         begin_report(report_path(True,mode=="begin-graphics"),True)
@@ -361,4 +369,4 @@ if __name__=="__main__":
     elif mode.startswith("install"):
         install_base(int(mode[-2:]))
     else:
-        run(mode in ("vm","setup","graphics"), mode in ("setup","graphics"), mode=="graphics")
+        run(mode in ("vm","setup","graphics","displays"), mode in ("setup","graphics"), mode=="graphics", mode=="displays")

@@ -6,7 +6,6 @@ pub struct Preset {
     pub id: String,
     pub name: String,
     pub tiles: Vec<Tile>,
-    pub keep: bool,
     #[serde(default)]
     pub keys: Vec<String>,
     #[serde(default)]
