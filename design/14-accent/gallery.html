@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Switchly · Сравнение оттенков</title>
+<style>
+*{box-sizing:border-box}
+body{font:15px/1.4 "Segoe UI",sans-serif;margin:0;background:#15161b;color:#f3f4fc}
+main{max-width:1212px;margin:auto;padding:24px 32px}
+header,.label,.states{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{border-bottom:1px solid #343640;padding-bottom:16px}
+h1,h2{margin:0;font-size:23px;font-weight:600}
+h2{font-size:19px}
+a{color:#a5dff0;text-decoration:none}
+a:hover{text-decoration:underline}
+.variant{display:block;color:var(--c);margin-top:16px}
+.label{justify-content:flex-start;margin-bottom:8px}
+.label:before,.status:before{content:'';width:12px;height:12px;border-radius:50%;background:var(--c)}
+.label b{font-weight:600;font-size:16px}
+.label small{color:#b7bbca;font:15px Consolas,monospace}
+.crop{display:block;width:100%;aspect-ratio:1148/82;border-radius:13px;overflow:hidden;box-shadow:0 0 0 1px #363843}
+.crop img{width:100%;display:block}
+.variant:hover .crop{box-shadow:0 0 0 1px var(--c)}
+h2{margin:24px 0 12px}
+.states a{display:flex;align-items:center;gap:12px;color:#f0f1f6;padding:15px 22px;background:#1e1f25;border:1px solid #363843;border-radius:11px;flex:1}
+.status:before{width:9px;height:9px;box-shadow:0 0 0 4px color-mix(in srgb,var(--c) 10%,transparent)}
+nav{display:flex;gap:24px;padding-top:22px}
+@media(max-width:800px){main{padding:14px}.states,header,nav{flex-wrap:wrap}.states a{flex-basis:220px}}
+</style>
+<main>
+<header><h1>Switchly · Акцентный цвет</h1><a href="index.html">Открыть макет ↗</a></header>
+<a class="variant" href="index.html?h=195#journal" style="--c:#89D0E8"><span class="label"><b>Голубой · выбран</b><small>#89D0E8</small></span><span class="crop"><img src="blue.png" alt="Шапка приложения"></span></a>
+<a class="variant" href="index.html?h=24#journal" style="--c:#E6A980"><span class="label"><b>Персиковый</b><small>#E6A980</small></span><span class="crop"><img src="peach.png" alt="Шапка приложения"></span></a>
+<a class="variant" href="index.html?h=159#journal" style="--c:#80E6C3"><span class="label"><b>Мятный</b><small>#80E6C3</small></span><span class="crop"><img src="mint.png" alt="Шапка приложения"></span></a>
+<h2>Состояние подключения</h2>
+<div class="states">
+<a class="status" style="--c:#62de94" href="index.html#journal">Хост работает</a>
+<a class="status" style="--c:#ffcb61" href="index.html#waiting">Ожидание клиентов</a>
+<a class="status" style="--c:#ff757d" href="index.html#stopped">Хост остановлен</a>
+</div>
+<nav><a href="index.html#journal">Журнал сообщений</a><a href="../13-journal/index.html?h=195#journal">Таблица из макета 13</a><a href="index.html#editor">Редактор</a></nav>
+<nav><a download href="../../app/assets/Switchly.ico">Значок Windows · ICO</a><a download href="Switchly.svg">SVG</a><a download href="Switchly.png">PNG · 1024 × 1024</a></nav>
+</main></html>

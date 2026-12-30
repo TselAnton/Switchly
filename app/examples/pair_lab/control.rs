@@ -1,0 +1,222 @@
+use crate::service::{Service, Settings};
+use anyhow::{Context, Result, ensure};
+use serde_json::json;
+use std::{
+    io::{BufRead, Write},
+    sync::mpsc,
+    thread,
+    time::Duration,
+};
+use switchly::{
+    book::{Book, Preset},
+    discovery::fingerprint,
+    store::Store,
+};
+use switchly_rules::display::Tile;
+
+pub fn run(input: impl BufRead + Send + 'static, mut output: impl Write, node: &str) -> Result<()> {
+    let store = Store::open("data".into(), "private".into())?;
+    let mut service = Service::new(store.clone())?;
+    let mut book = Book::default();
+    let (tx, rx) = mpsc::sync_channel(1);
+    let (resume, gate) = mpsc::sync_channel(1);
+    let mut extra: Option<Service> = None;
+    let mut events = [false; 4];
+    writeln!(output, "SWNODE {node}")?;
+    output.flush()?;
+    thread::spawn(move || {
+        for line in input.lines().map_while(Result::ok) {
+            if tx.send(line).is_err() || gate.recv().is_err() {
+                break;
+            }
+        }
+    });
+    loop {
+        if let Some(client) = &mut extra {
+            client.poll();
+            client.apply(&Book::default())?;
+        }
+        service.poll();
+        service.apply(&book)?;
+        let line = match rx.recv_timeout(Duration::from_millis(16)) {
+            Ok(line) => line,
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(_) => break,
+        };
+        let (cmd, param) = line.trim().split_once(' ').unwrap_or((line.trim(), ""));
+        let s = &mut service;
+        let remote = || s.peers.keys().next().cloned().context("no peer");
+        match cmd {
+            "exit" => break,
+            "empty" => ensure!(
+                s.configure_start(Settings {
+                    client: true,
+                    target: " ".into(),
+                    ..Default::default()
+                })
+                .is_err()
+            ),
+            "rename" => s.configure_start(Settings {
+                name: "Дом".into(),
+                ..Default::default()
+            })?,
+            "replacement" => {
+                let name = s.settings.name.clone();
+                service = Service::new(Store::open("new-data".into(), "new-private".into())?)?;
+                service.configure_start(Settings {
+                    name,
+                    ..Default::default()
+                })?;
+            }
+            "extra" => {
+                let mut client =
+                    Service::new(Store::open("extra-data".into(), "extra-private".into())?)?;
+                client.configure_start(Settings {
+                    name: "Secondary".into(),
+                    client: true,
+                    target: s.settings.target.clone(),
+                    ..Default::default()
+                })?;
+                extra = Some(client);
+            }
+            "extra_yes" => extra
+                .as_mut()
+                .context("extra client")?
+                .requests
+                .front_mut()
+                .context("extra request")?
+                .answer(true),
+            "extra_stop" => extra = None,
+            "forget_extra" => {
+                let key = s
+                    .trust
+                    .peers
+                    .iter()
+                    .find(|(_, v)| v.as_str() == "Secondary")
+                    .context("extra trust")?
+                    .0
+                    .clone();
+                s.revoke(&key)?;
+            }
+            "host" | "client" => {
+                let client = cmd == "client";
+                let other = if node == "10" { "11" } else { "10" };
+                s.configure_start(Settings {
+                    name: format!("SWPAIR{node}"),
+                    client,
+                    target: if client {
+                        format!("SWPAIR{other}")
+                    } else {
+                        String::new()
+                    },
+                    ..Default::default()
+                })?;
+            }
+            "start" => s.start()?,
+            "stop" => {
+                book = Book::default();
+                s.stop()
+            }
+            "invalid" => {
+                ensure!(s.start().is_err());
+                ensure!(
+                    s.configure(Settings {
+                        client: !s.settings.client,
+                        ..s.settings.clone()
+                    })
+                    .is_err()
+                );
+            }
+            "yes" | "no" => s
+                .requests
+                .front_mut()
+                .context("request")?
+                .answer(cmd == "yes"),
+            "disconnect" => s.disconnect(&remote()?),
+            "revoke" => s.revoke(&remote()?)?,
+            "mode" => s.configure(Settings {
+                mode: param.parse()?,
+                ..s.settings.clone()
+            })?,
+            "sleep" | "wake" => s.power(cmd == "sleep"),
+            "clear" => book = Book::default(),
+            "reload" => {
+                service.stop();
+                book = Book::default();
+                service = Service::new(store.clone())?;
+            }
+            "layout" | "identify" => {
+                let id = remote()?;
+                let a = s.local.first().context("local screen")?;
+                let b = s.peers[&id].screens.first().context("remote screen")?;
+                if cmd == "identify" {
+                    s.identify(vec![(id, b.id.clone(), "B1".to_owned())])?;
+                } else {
+                    let tiles = vec![
+                        Tile {
+                            peer: "local".into(),
+                            id: a.id.clone(),
+                            area: a.rect,
+                            native: a.rect,
+                        },
+                        Tile {
+                            peer: id,
+                            id: b.id.clone(),
+                            area: switchly_rules::display::Rect {
+                                x: a.rect.right(),
+                                y: a.rect.y,
+                                ..b.rect
+                            },
+                            native: b.rect,
+                        },
+                    ];
+                    book = Book {
+                        active: Some("lab".into()),
+                        presets: vec![Preset {
+                            id: "lab".into(),
+                            name: "lab".into(),
+                            tiles,
+                            ..Default::default()
+                        }],
+                    };
+                    book.validate()?;
+                }
+            }
+            "state" => (),
+            _ => crate::fixture(cmd, param)?,
+        }
+        service.apply(&book)?;
+        let s = &service;
+        let peer = s.peers.values().next();
+        let (generation, d) = peer.map(|p| p.clip.state()).unwrap_or_default();
+        for row in s.diagnostics.drain() {
+            ensure!(!row.message.contains("Привет 世界"));
+            for (flag, text) in events.iter_mut().zip([
+                "Потеряна связь",
+                "восстановлена.",
+                "Курсор вернулся",
+                "Курсор вышел",
+            ]) {
+                *flag |= row.message.contains(text);
+            }
+        }
+        let mut state = json!({
+            "lost":events[0],"restored":events[1],"returned":events[2],"left":events[3],
+            "extra_code":extra.as_ref().and_then(|s|s.requests.front()).map(|r|fingerprint(r.code.as_bytes())),
+            "extra_linked":extra.as_ref().is_some_and(|s|s.peers.len()==1),
+            "renamed":s.settings.target=="Дом",
+            "code":s.requests.front().map(|r|fingerprint(r.code.as_bytes())),
+            "trusted":s.trust.peers.len(), "pinned":s.settings.pin.is_some(),
+            "running":s.state.role.is_some(), "hosts":s.hosts.len(),
+            "managed":s.state.route==switchly_rules::Route::Managed,
+            "peers":s.peers.len(),"screens":peer.map_or(0, |p|p.screens.len()),
+            "generation":generation, "mirror":generation.rotate_left(32),
+            "send":d.send,"receive":d.receive
+        });
+        crate::observe(&mut state);
+        writeln!(output, "{state}")?;
+        output.flush()?;
+        resume.send(())?;
+    }
+    Ok(())
+}
