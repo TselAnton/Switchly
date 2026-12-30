@@ -11,6 +11,6 @@ Set-Content -LiteralPath $paths[3] -Value $lines -Encoding ascii
 $guide=Get-Content -LiteralPath 'TESTING.md' -Encoding UTF8 -Raw
 $guide=$guide -replace '(?m)^.*\]\(wiki/[^\n]+\r?\n',''
 Set-Content -LiteralPath $paths[2] -Value $guide -Encoding utf8
-$kit=Join-Path $Directory 'Switchly-0.1.2-test-x64.zip'
+$kit=Join-Path $Directory 'Switchly-0.1.3-test-x64.zip'
 Compress-Archive -LiteralPath $paths -DestinationPath $kit -Force
 & "$PSScriptRoot/test-kit.ps1" -Directory $Directory
