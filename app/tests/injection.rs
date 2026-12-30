@@ -25,6 +25,19 @@ fn physical_scan_codes_and_buttons() {
 }
 
 #[test]
+fn right_shift_from_old_host_is_not_e0_prefixed() {
+    for down in [true, false] {
+        let key = encode(Action::Press(Control::Key(0x36, true), down)).unwrap();
+        let k = unsafe { key.Anonymous.ki };
+        assert_eq!(k.wScan, 0x36);
+        assert_eq!(
+            k.dwFlags,
+            KEYEVENTF_SCANCODE | if down { 0 } else { KEYEVENTF_KEYUP }
+        );
+    }
+}
+
+#[test]
 fn windows_mouse_decode() {
     use switchly::hooks::mouse_action;
     use windows_sys::Win32::UI::WindowsAndMessaging::*;

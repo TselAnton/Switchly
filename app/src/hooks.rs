@@ -50,6 +50,37 @@ pub fn mouse_action(msg: u32, data: u32) -> Option<Action> {
         ),
     ))
 }
+fn needs_motion(
+    moved: bool,
+    action: Option<Action>,
+    target: Point,
+    actual: impl FnOnce() -> Option<Point>,
+) -> bool {
+    moved
+        || (matches!(
+            action,
+            Some(Action::Press(Control::Button(_), _) | Action::Scroll(..))
+        ) && actual() != Some(target))
+}
+
+#[test]
+fn stationary_typing_never_repositions_mouse() {
+    let point = (15, 30);
+    for scan in [42, 54, 52] {
+        for down in [true, false] {
+            let key = Action::Press(Control::Key(scan, false), down);
+            assert!(!needs_motion(false, Some(key), point, || panic!(
+                "keyboard path queried mouse"
+            )));
+        }
+    }
+    assert!(!needs_motion(false, None, point, || None));
+    assert!(needs_motion(true, None, point, || None));
+    let click = Some(Action::Press(Control::Button(0), true));
+    assert!(needs_motion(false, click, point, || Some((5, 5))));
+    assert!(!needs_motion(false, click, point, || Some(point)));
+}
+
 pub struct Playback {
     cursor: Cursor,
     name: String,
@@ -73,6 +104,7 @@ impl Playback {
         }
     }
     pub fn accept(&mut self, f: Frame, local: &[Display]) -> Result<()> {
+        let moved = self.order.position() != f.target.as_ref();
         if !self.order.take(&f) {
             return Ok(());
         }
@@ -81,7 +113,11 @@ impl Playback {
                 local.iter().any(|d| d.id == id && d.rect.contains(p)),
                 "Экран недоступен"
             );
-            ensure!(warp(p), "Курсор недоступен");
+            // Keyboard frames carry the current position for ordering, not a
+            // mouse event. Replaying it interrupts Windows' hide-while-typing.
+            if needs_motion(moved, f.action, p, cursor) {
+                ensure!(crate::inject::move_pointer(p), "Курсор недоступен");
+            }
             self.cursor.client(true, &self.name, &self.log);
             if let Some(a) = f.action {
                 ensure!(self.receiver.send(a), "Ввод недоступен")
@@ -171,6 +207,16 @@ impl Router {
         consume(self.pointer.remote(), || self.emit(Some(a)))
     }
     fn motion(&mut self, p: Point) -> bool {
+        if !self.pointer.remote() && self.held.dragging() {
+            use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
+            let mut buttons = [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2];
+            // Async state refers to physical buttons. Hook messages use logical ones.
+            if unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0 {
+                buttons.swap(0, 1)
+            }
+            self.held
+                .reconcile_buttons(|i| unsafe { GetAsyncKeyState(buttons[i as usize] as i32) < 0 });
+        }
         let next = if self.pointer.remote() {
             (p.0 - self.anchor.0, p.1 - self.anchor.1)
         } else {
@@ -180,33 +226,15 @@ impl Router {
             Effect::Local => false,
             Effect::Warp(dest) => warp(dest),
             Effect::Enter => {
-                self.selected = self.pointer.target().0.into();
-                self.anchor = self.pointer.anchor();
-                if !warp(self.anchor) {
-                    self.stop.store(true, Ordering::Release);
-                    return true;
-                }
-                self.epoch += 1;
-                let modifiers = self.held.modifiers();
-                let released = self.held.release();
-                self.gate.transfer(&released);
-                for up in released {
-                    if !crate::inject::apply(up) {
-                        self.stop.store(true, Ordering::Release);
-                        return true;
+                // SetCursorPos and SendInput can pump hooks synchronously. A
+                // physical chord arriving here belongs after the transferred
+                // modifiers, even while ACTIVE is mutably borrowed.
+                let pending = during_entry(|| self.enter());
+                for a in pending {
+                    if self.stop.load(Ordering::Acquire) {
+                        break;
                     }
-                }
-                if self.emit(None) {
-                    self.cursor.host(
-                        Some((&self.selected, &self.links[&self.selected].name)),
-                        &self.log,
-                    );
-                    for m in modifiers {
-                        self.held.track(m);
-                        if !self.emit(Some(m)) {
-                            break;
-                        }
-                    }
+                    self.action(a);
                 }
                 true
             }
@@ -244,6 +272,36 @@ impl Router {
             }
         }
     }
+    fn enter(&mut self) {
+        self.selected = self.pointer.target().0.into();
+        self.anchor = self.pointer.anchor();
+        if !warp(self.anchor) {
+            self.stop.store(true, Ordering::Release);
+            return;
+        }
+        self.epoch += 1;
+        let modifiers = self.held.modifiers();
+        let released = self.held.release();
+        self.gate.transfer(&released);
+        for up in released {
+            if !crate::inject::apply(up) {
+                self.stop.store(true, Ordering::Release);
+                return;
+            }
+        }
+        if self.emit(None) {
+            self.cursor.host(
+                Some((&self.selected, &self.links[&self.selected].name)),
+                &self.log,
+            );
+            for m in modifiers {
+                self.held.track(m);
+                if !self.emit(Some(m)) {
+                    break;
+                }
+            }
+        }
+    }
     fn leave(&mut self) {
         self.epoch += 1;
         if let Some(l) = self.links.get(&self.selected) {
@@ -277,7 +335,44 @@ impl Router {
         }
     }
 }
-thread_local! {static ACTIVE: RefCell<Option<Router>>=const{RefCell::new(None)};}
+thread_local! {
+    static ACTIVE: RefCell<Option<Router>>=const{RefCell::new(None)};
+    static ENTERING: RefCell<Option<Vec<Action>>>=const{RefCell::new(None)};
+}
+fn during_entry(enter: impl FnOnce()) -> Vec<Action> {
+    ENTERING.with(|slot| {
+        slot.replace(Some(Vec::new()));
+        enter();
+        slot.take().unwrap_or_default()
+    })
+}
+fn defer_key(action: Option<Action>) -> bool {
+    ENTERING.with(|slot| {
+        let mut pending = slot.borrow_mut();
+        if let Some(keys) = pending.as_mut() {
+            if let Some(a) = action {
+                keys.push(a)
+            }
+            true
+        } else {
+            false
+        }
+    })
+}
+
+#[test]
+fn nested_chord_is_suppressed_on_host_and_keeps_order() {
+    let keys = [(42, true), (52, true), (52, false), (42, false)]
+        .map(|(scan, down)| Action::Press(Control::Key(scan, false), down));
+    assert!(!defer_key(Some(keys[0])));
+    let pending = during_entry(|| {
+        for k in keys {
+            assert!(defer_key(Some(k)));
+        }
+    });
+    assert_eq!(pending, keys);
+    assert!(!defer_key(Some(keys[0])));
+}
 fn dispatch(cb: impl FnOnce(&mut Router) -> bool) -> bool {
     ACTIVE.with(|slot| {
         slot.try_borrow_mut().is_ok_and(|mut s| {
@@ -285,6 +380,19 @@ fn dispatch(cb: impl FnOnce(&mut Router) -> bool) -> bool {
                 .is_some_and(|r| r.ready && !r.stop.load(Ordering::Acquire) && cb(r))
         })
     })
+}
+fn key_action(vk: u32, scan: u32, flags: u32) -> Option<Action> {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_LSHIFT, VK_RSHIFT, VK_SHIFT};
+    // Right Shift is not E0-prefixed. Some drivers set EXTENDED or omit
+    // the scan entirely. The VK side must be identical on make and break.
+    let side = match vk as u16 {
+        VK_LSHIFT => 42,
+        VK_RSHIFT => 54,
+        VK_SHIFT if scan & 0xff == 54 => 54,
+        VK_SHIFT => 42,
+        _ => return physical(scan, flags),
+    };
+    physical(side, flags & !LLKHF_EXTENDED)
 }
 fn physical(scan: u32, flags: u32) -> Option<Action> {
     (flags & LLKHF_INJECTED == 0 && (1..=127).contains(&scan)).then_some(Action::Press(
@@ -297,20 +405,24 @@ unsafe extern "system" fn keyboard(code: i32, w: usize, l: isize) -> isize {
     unsafe {
         if code == HC_ACTION as i32 {
             let info = &*(l as *const KBDLLHOOKSTRUCT);
-            if info.flags & LLKHF_INJECTED == 0
-                && dispatch(|r| {
+            if info.flags & LLKHF_INJECTED == 0 {
+                let action = key_action(info.vkCode, info.scanCode, info.flags);
+                if info.vkCode != 0x13 && defer_key(action) {
+                    return 1;
+                }
+                if dispatch(|r| {
                     if info.vkCode == 0x13 {
                         r.stop.store(true, Ordering::Release);
                         return true;
                     }
-                    if let Some(a) = physical(info.scanCode, info.flags) {
+                    if let Some(a) = action {
                         r.action(a)
                     } else {
                         r.pointer.remote()
                     }
-                })
-            {
-                return 1;
+                }) {
+                    return 1;
+                }
             }
         }
         CallNextHookEx(null_mut(), code, w, l)
@@ -467,6 +579,21 @@ impl Drop for Capture {
 fn suppress_failed_remote_click() {
     assert!(consume(true, || false));
     assert!(!consume(false, || panic!("no packet when local")));
+}
+
+#[test]
+fn shift_side_survives_missing_or_extended_scan() {
+    for (vk, scan) in [(0xa0, 42), (0xa1, 54)] {
+        assert_eq!(
+            key_action(vk, 0, LLKHF_EXTENDED),
+            Some(Action::Press(Control::Key(scan, false), true))
+        );
+        assert_eq!(
+            key_action(vk, scan.into(), LLKHF_UP),
+            Some(Action::Press(Control::Key(scan, false), false))
+        );
+        assert_eq!(key_action(vk, scan.into(), LLKHF_INJECTED), None);
+    }
 }
 
 #[test]
