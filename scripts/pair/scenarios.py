@@ -53,6 +53,36 @@ def picker_baseline(host):
     expect("pick_ok", "accepted")
 
 
+def repeat_entry(host, client):
+    """Click the edit control immediately on re-entry at its parked edge pixel."""
+    def edge(shown):
+        state = client()
+        return state["shown"] == shown and (state["x"], state["y"]) == (0, 220)
+
+    # Leave from the entry pixel itself. A longer traversal can skip x=0.
+    host("edge")
+    host.event("rel", axis="x", value=6)
+    wait_for(lambda: edge(True) and not host()["shown"], 5)
+    host.event("rel", axis="x", value=-12)
+    wait_for(lambda: edge(False) and host()["shown"], 5)
+    client("reset_click")
+    host("edge")
+    host.event("rel", axis="x", value=6)
+    host.event("btn", down=True, button="left")
+    try:
+        wait_for(lambda: client()["clicked"] and client()["button"] and edge(True), 4)
+    finally:
+        host.event("btn", down=False, button="left")
+    wait_for(lambda: not client()["button"], 4)
+    for _ in range(4):
+        host.event("rel", axis="x", value=-12)
+        time.sleep(.08)
+    wait_for(lambda: host()["shown"] and not client()["shown"], 5)
+    # A separate physical movement on the idle guest must remain available.
+    client.event("rel", axis="x", value=12)
+    wait_for(lambda: client()["shown"], 4)
+
+
 def displaced_pointer(host, client):
     """Keep the client selected while a preset and Windows move the host cursor."""
     def move(axis, delta):
@@ -179,6 +209,11 @@ def pair(a, b, report, vm):
     step("no preset prevents transfers")
     check_policy(False, False)
     if vm:
+        # Cold guests can start with no cursor until their first mouse event.
+        for node in (a, b):
+            node("center")
+            node.event("rel", axis="x", value=6)
+        wait_for(lambda: a()["shown"] and b()["shown"], 5)
         a("text 1")
         b("text 2")
         time.sleep(.6)
@@ -244,8 +279,18 @@ def pair(a, b, report, vm):
             time.sleep(.75)
             require(old["content"] == 80 and unchanged(old,b()), "File or directory drop forwarded")
         step("real pointer crosses edge, remote key and button, return")
-        a.cross(b)
+        a("center")
+        a.event("rel", axis="x", value=6)
+        wait_for(lambda: a()["shown"], 5)
+        initial = a()["shown"], b()["shown"]
+        remote, returned = a.cross(b)
         wait_for(lambda: a()["returned"] and b()["left"])
+        step("one visible pointer on activation, over edit controls and after return")
+        observed = initial, remote, returned
+        require(observed == ((True, False), (False, True), (True, False)),
+                f"Cursor visibility (host, client) before, during and after crossing: {observed}")
+        step("first click at the parked pixel and independent client motion")
+        repeat_entry(a, b)
         step("remote pointer escapes left edge after preset change and host cursor relocation")
         displaced_pointer(a, b)
         step("abrupt network loss with held key and reconnect")
@@ -257,12 +302,14 @@ def pair(a, b, report, vm):
         a.event("key", key={"type":"qcode", "data":"pause"}, down=True)
         a.event("key", key={"type":"qcode", "data":"pause"}, down=False)
         wait_for(lambda: split() and not a()["managed"] and not a()["running"])
+        wait_for(lambda: a()["shown"] and b()["shown"], 5)
         a("start")
         reconnect()
     step("exclude peer from active layout")
     a("clear")
     check_policy(False, False)
     if vm:
+        wait_for(lambda: a()["shown"] and b()["shown"], 5)
         b("text 82")
         time.sleep(.55)
         require(a()["content"] != 82, "Inactive peer wrote clipboard")
@@ -321,6 +368,7 @@ def pair(a, b, report, vm):
     reconnect()
     if vm:
         picker_baseline(b)
+        wait_for(lambda: b()["shown"] and not a()["shown"], 5)
     else:
         b("layout")
     check_policy(True, True)

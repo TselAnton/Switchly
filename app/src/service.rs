@@ -761,6 +761,12 @@ impl Context {
             loop {
                 let packet: Packet =
                     timeout(Duration::from_millis(1800), pair::read(&mut recv)).await??;
+                // A driver can relocate the client's cursor without a change of
+                // preset membership. Revisit parking even on an idle link (Ping).
+                if self.settings.client && screens_rx.has_changed()? {
+                    screens_rx.mark_unchanged();
+                    playback.displays_changed()?;
+                }
                 match packet {
                     Packet::Select(request) => {
                         ensure!(self.settings.client);
@@ -805,7 +811,13 @@ impl Context {
                         mode,
                         active,
                         revision,
-                    } => clip.receive(mode, active, revision)?,
+                    } => {
+                        clip.receive(mode, active, revision)?;
+                        // Only the host's active flag describes preset membership.
+                        if self.settings.client {
+                            playback.participate(active)?;
+                        }
+                    }
                     Packet::Identify(codes) => {
                         ensure!(self.settings.client && codes.len() <= 64);
                         labels.lock().unwrap().publish(codes);
@@ -818,7 +830,7 @@ impl Context {
                     }
                     Packet::Input(f) => {
                         ensure!(self.settings.client);
-                        playback.accept(f, &screens_rx.borrow_and_update().active)?
+                        playback.accept(f, &screens_rx.borrow().active)?
                     }
                 }
             }

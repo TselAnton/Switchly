@@ -96,6 +96,7 @@ class Node:
         other("center")
         if not disconnect:
             other("probe")
+            self("anchor_probe")
         key(True, "shift")
         time.sleep(.2)
         self("edge")
@@ -104,6 +105,8 @@ class Node:
             move(6)
         wait_for(lambda: other()["x"] < 350, 5)
         wait_for(lambda: other()["shift"], 4)
+        wait_for(lambda: other()["hover"], 4)
+        remote_visibility = self()["shown"], other()["shown"]
         key(True)
         wait_for(lambda: other()["f8"], 4)
         if disconnect:
@@ -113,6 +116,7 @@ class Node:
                 key(False)
                 key(False, "shift")
                 wait_for(lambda: not self()["peers"] and not self()["shift"] and not self()["f8"], 8)
+                wait_for(lambda: self()["shown"] and other()["shown"], 5)
                 key(True)
                 try:
                     wait_for(lambda: self()["f8"] and not other()["f8"], 4)
@@ -122,7 +126,6 @@ class Node:
                 self.qmp("set_link", {"name":"nic", "up":True})
             return
         key(False)
-        wait_for(lambda: other()["hover"], 4)
         self.event("btn", down=True, button="left")
         wait_for(lambda: other()["button"] and other()["shift"], 5)
         self.event("btn", down=False, button="left")
@@ -143,11 +146,13 @@ class Node:
             wait_for(lambda: not other()["shift"] and not other()["dot"], 4)
         for _ in range(12):
             move(-12)
+        return_visibility = self()["shown"], other()["shown"]
         key(True)
         try:
             wait_for(lambda: self()["f8"] and not other()["f8"], 4)
         finally:
             key(False)
+        return remote_visibility, return_visibility
 
 
 @contextmanager

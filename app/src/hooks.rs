@@ -1,3 +1,4 @@
+mod parking;
 use crate::{
     diagnostics::{Cursor, End, Recorder},
     inject::Receiver,
@@ -107,6 +108,8 @@ fn stationary_typing_never_repositions_mouse() {
 }
 
 pub struct Playback {
+    participating: bool,
+    parked: Option<parking::Parked>,
     cursor: Cursor,
     name: String,
     log: Recorder,
@@ -121,12 +124,36 @@ impl Drop for Playback {
 impl Playback {
     pub fn new(name: String, log: Recorder) -> Self {
         Self {
+            participating: false,
+            parked: None,
             cursor: Default::default(),
             name,
             log,
             order: Default::default(),
             receiver: Default::default(),
         }
+    }
+    pub fn participate(&mut self, active: bool) -> Result<()> {
+        if active != self.participating {
+            self.participating = active;
+            self.visibility(false)?;
+        }
+        Ok(())
+    }
+    pub fn displays_changed(&mut self) -> Result<()> {
+        self.visibility(true)
+    }
+    fn visibility(&mut self, refresh: bool) -> Result<()> {
+        let hide = self.participating && self.order.position().is_none();
+        if (!hide || refresh)
+            && let Some(parked) = self.parked.take()
+        {
+            ensure!(parked.reveal(), "Не удалось вернуть курсор");
+        }
+        if hide && self.parked.is_none() {
+            self.parked = parking::Parked::start();
+        }
+        Ok(())
     }
     pub fn accept(&mut self, f: Frame, local: &[Display]) -> Result<()> {
         let moved = self.order.position() != f.target.as_ref();
@@ -138,6 +165,9 @@ impl Playback {
                 local.iter().any(|d| d.id == id && d.rect.contains(p)),
                 "Экран недоступен"
             );
+            if self.parked.is_some() {
+                self.visibility(false)?;
+            }
             // Keyboard frames carry the current position for ordering, not a
             // mouse event. Replaying it interrupts Windows' hide-while-typing.
             if needs_motion(moved, f.action, p, cursor) {
@@ -148,11 +178,16 @@ impl Playback {
                 ensure!(self.receiver.send(a), "Ввод недоступен")
             }
         } else {
-            self.stop()?
+            self.release()?;
+            self.visibility(false)?;
         }
         Ok(())
     }
     pub fn stop(&mut self) -> Result<()> {
+        self.participate(false)?;
+        self.release()
+    }
+    fn release(&mut self) -> Result<()> {
         self.cursor.client(false, &self.name, &self.log);
         ensure!(self.receiver.clear(), "Не удалось отпустить кнопки");
         Ok(())
@@ -190,6 +225,7 @@ fn consume(remote: bool, send: impl FnOnce() -> bool) -> bool {
 }
 type Links = std::collections::BTreeMap<String, Link>;
 struct Router {
+    parking: parking::Window,
     log: Recorder,
     cursor: Cursor,
     lost: Arc<AtomicBool>,
@@ -281,6 +317,7 @@ impl Router {
                 true
             }
             Effect::Return(dest) => {
+                self.parking.reveal();
                 self.epoch += 1;
                 self.emit(None);
                 let mods = self.held.modifiers();
@@ -312,6 +349,7 @@ impl Router {
     }
     fn recenter(&mut self) {
         self.with_deferred_input(|router| {
+            router.parking.park(router.anchor);
             if !warp(router.anchor) {
                 router.stop.store(true, Ordering::Release);
             }
@@ -320,6 +358,7 @@ impl Router {
     fn enter(&mut self) {
         self.selected = self.pointer.target().0.into();
         self.anchor = self.pointer.anchor();
+        self.parking.park(self.anchor);
         if !warp(self.anchor) {
             self.stop.store(true, Ordering::Release);
             return;
@@ -363,6 +402,7 @@ impl Router {
         let previous = self.pointer.target().2;
         if !self.pointer.reconfigure(tiles) {
             if was_remote {
+                self.parking.reveal();
                 self.leave();
                 self.cursor.host(None, &self.log);
                 self.gate.transfer(&self.held.release());
@@ -372,6 +412,8 @@ impl Router {
             self.anchor = self.pointer.anchor();
             if cursor() != Some(self.anchor) {
                 self.recenter();
+            } else {
+                self.parking.park(self.anchor);
             }
         } else if self.pointer.target().2 != previous {
             warp(self.pointer.home());
@@ -380,6 +422,7 @@ impl Router {
     }
     fn finish(&mut self) {
         if self.pointer.remote() {
+            self.parking.reveal();
             let p = self.pointer.home();
             self.epoch += 1;
             self.emit(None);
@@ -551,12 +594,14 @@ impl Capture {
         let broken = lost.clone();
         let (tx, rx) = std::sync::mpsc::channel();
         let thread = thread::spawn(move || {
+            let parking = parking::Window::new();
             let Some(point) = cursor() else { return };
             let Some(mut pointer) = Pointer::new("local", tiles, point) else {
                 return;
             };
             let home = pointer.home();
             let state = Router {
+                parking,
                 log,
                 cursor: Default::default(),
                 pointer,
