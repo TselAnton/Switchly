@@ -41,7 +41,17 @@ const fs=require('node:fs');
   assert.equal(await count('.files13'),0);
   assert.equal(await p.locator('.stat [role=status]').textContent(),before);
  };
+ state.develop=true;
+ await sync();
+ await click('#nav-cog');
+ assert.match(await p.locator('.settingsFoot').textContent(),/GitHub Actions/);
+ assert.match(await p.locator('.version').textContent(),/SwitchlyDev/);
+ assert.equal(await count('[data-do="update"]'),0);
+ state.develop=false;
+ await sync();
+ await click('#nav-journal');
  await checkLogs();
+ assert.equal(await count('[data-do="update"]'),1);
  state.status='Не удалось открыть технические логи.';
  for(const attempt of [1,2]){
   state.logFailure=attempt;

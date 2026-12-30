@@ -55,7 +55,7 @@ pub fn cleanup(public: &Path, private: &Path, choice: Choice) -> io::Result<()> 
     Ok(())
 }
 pub fn installed() -> Option<PathBuf> {
-    let base = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Switchly");
+    let base = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(crate::channel::ID);
     (base.join("Update.exe").is_file()
         && std::env::current_exe().ok()?.parent()? == base.join("current"))
     .then_some(base)
@@ -64,7 +64,12 @@ pub fn register() -> Result<()> {
     if installed().is_none() {
         return Ok(());
     }
-    let sub = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Switchly");
+    let sub: Vec<_> = format!(
+        "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{}\0",
+        crate::channel::ID
+    )
+    .encode_utf16()
+    .collect();
     let cmd: Vec<_> = format!("\"{}\" --remove\0", std::env::current_exe()?.display())
         .encode_utf16()
         .collect();
@@ -72,7 +77,7 @@ pub fn register() -> Result<()> {
     let rc = unsafe {
         RegSetKeyValueW(
             HKEY_CURRENT_USER,
-            sub,
+            sub.as_ptr(),
             w!("UninstallString"),
             REG_SZ,
             cmd.as_ptr().cast(),
@@ -90,14 +95,18 @@ pub fn interactive() -> Result<()> {
             w!(
                 "Сохранить настройки и пресеты?\n\nДа — сохранить настройки и пресеты.\nНет — удалить все данные Switchly.\nОтмена — оставить приложение.\n\nПри удалении ключи и доверие будут удалены в обоих случаях."
             ),
-            w!("Удалить Switchly"),
+            if crate::channel::DEVELOP {
+                w!("Удалить SwitchlyDev")
+            } else {
+                w!("Удалить Switchly")
+            },
             MB_YESNOCANCEL | MB_DEFBUTTON3 | MB_ICONQUESTION,
         )
     };
     if !matches!(answer, IDYES | IDNO) {
         return Ok(());
     }
-    let tray = unsafe { FindWindowW(w!("SwitchlyTray"), w!("SwitchlyTray")) };
+    let tray = unsafe { FindWindowW(crate::channel::TRAY, crate::channel::TRAY) };
     if !tray.is_null() {
         unsafe {
             PostMessageW(tray, WM_APP + 15, 0, 0);
@@ -119,7 +128,7 @@ pub fn interactive() -> Result<()> {
     } else {
         Choice::Keep
     };
-    cleanup(&root.parent().unwrap().join("SwitchlyData"),&root.join("data"),choice)
+    cleanup(&root.parent().unwrap().join(crate::channel::data_dir()),&root.join("data"),choice)
  .map_err(|e|anyhow::anyhow!("Не удалось очистить данные, удаление остановлено. Закройте файлы и повторите попытку. {e}"))?;
     std::process::Command::new(root.join("Update.exe"))
         .args(["uninstall", "--silent"])

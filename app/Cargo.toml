@@ -3,6 +3,9 @@ name = "switchly"
 version = "0.1.2"
 edition = "2024"
 
+[features]
+develop = []
+
 [dependencies]
 switchly-rules = { path = "../rules" }
 eframe = { version = "0.32.3", default-features = false, features = ["glow", "default_fonts"] }

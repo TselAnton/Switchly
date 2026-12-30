@@ -1,6 +1,6 @@
 param([string]$Version='0.1.2',[string]$Directory='dist',[string]$Id='Switchly',[switch]$DebugBuild)
 $ErrorActionPreference='Stop'
-$profile=if ($DebugBuild) { 'debug' } else { 'release' }
+$profile=if ($Id -eq 'SwitchlyDev') { 'develop' } elseif ($DebugBuild) { 'debug' } else { 'release' }
 $stage=Join-Path 'target' "pack-$Id"
 New-Item -Path $stage -ItemType Directory -Force | Out-Null
 Copy-Item -LiteralPath "target/$profile/switchly.exe" -Destination $stage -Force

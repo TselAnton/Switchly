@@ -199,3 +199,9 @@ SW-43…46 — расширено [сравнение с макетом 14](../s
 ## [2026-12-30] decision | Ветки и выпуски
 
 [Поручение](../raw/2026-12-30-branches.md) закреплено в [D-98](spec.md), [AGENTS.md](../AGENTS.md) и [руководстве](../CONTRIBUTING.md). Добавлен [журнал версий](../CHANGELOG.md) с первым выпуском. [CI](../.github/workflows/checks.yml) подготовлен для обеих веток. Предстоит включить защиту develop и проверить тестовый установщик.
+
+## [2026-12-30] change | Защита develop и сборка SwitchlyDev
+
+После [PR №3](https://github.com/TselAnton/Switchly/pull/3) создана develop от main. API GitHub подтвердил для обеих веток обязательные PR с нулём одобрений, строгую проверку Rules and formatting, применение к администраторам, запрет удаления и force push. Latest — v0.1.2.
+
+Добавлены [задание Actions](../.github/workflows/develop.yml), [сборка](../scripts/develop.ps1) и [изоляция профиля](updates.md#тестовый-канал-develop). Локально прошли 15 тестов библиотеки с develop, Clippy, [интерфейс в Edge](../scripts/ui.spec.cjs), упаковка 0.1.2-dev.1.1 с Velopack 1.2.161 и проверка пакета. Установку на рабочем профиле не запускали. Проверять итоговые сборки по [инструкции](../README.md#тестовые-сборки-из-develop).

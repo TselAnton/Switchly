@@ -49,7 +49,7 @@ fn run() -> anyhow::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "Switchly",
+        switchly::channel::ID,
         options,
         Box::new(move |cc| Ok(Box::new(desktop::Desktop::open(cc, store)?))),
     )
