@@ -110,13 +110,14 @@ impl Pointer {
     }
 }
 impl Pointer {
-    pub fn anchor(&self) -> Point {
-        let s = self
-            .tiles
+    fn origin(&self) -> &Tile {
+        self.tiles
             .iter()
             .find(|t| t.peer == self.host && t.native.contains(self.last_local))
             .expect("origin")
-            .native;
+    }
+    pub fn anchor(&self) -> Point {
+        let s = self.origin().native;
         (s.x + s.w / 2, s.y + s.h / 2)
     }
 }
@@ -126,7 +127,19 @@ impl Pointer {
     }
     pub fn reconfigure(&mut self, tiles: Vec<Tile>) -> bool {
         let (peer, id, p) = self.target();
-        let Some(mut next) = Self::new(&self.host, tiles, self.last_local) else {
+        // Windows can move the origin display while the client still owns input.
+        // Preserve the return pixel on that display, even if another now covers it.
+        let origin = self.origin();
+        let home = tiles
+            .iter()
+            .find(|t| t.peer == self.host && t.id == origin.id)
+            .map_or(self.last_local, |t| {
+                t.native.clamp((
+                    t.native.x + self.last_local.0 - origin.native.x,
+                    t.native.y + self.last_local.1 - origin.native.y,
+                ))
+            });
+        let Some(mut next) = Self::new(&self.host, tiles, home) else {
             return false;
         };
         let keep = if let Some((i, s)) = next

@@ -53,6 +53,53 @@ def picker_baseline(host):
     expect("pick_ok", "accepted")
 
 
+def displaced_pointer(host, client):
+    """Keep the client selected while a preset and Windows move the host cursor."""
+    def move(axis, delta):
+        host.event("rel", axis=axis, value=delta)
+        time.sleep(.08)
+
+    client("center")
+    host("edge")
+    for _ in range(5):
+        move("x", 6)
+    wait_for(lambda: 0 < client()["x"] < 200, 5)
+    host("layout left")
+    time.sleep(.25)
+    # Simulate Windows relocating the hidden host cursor after the route update.
+    shift = {"type":"qcode", "data":"shift"}
+    host.event("key", key=shift, down=True)
+    try:
+        wait_for(lambda: client()["shift"], 4)
+        require(host("displace")["x"] == 0, "Host cursor did not move to the left edge")
+        for _ in range(6):
+            move("x", -12)
+    finally:
+        host.event("key", key=shift, down=False)
+    wait_for(lambda: not client()["shift"] and not host()["shift"], 4)
+    wait_for(lambda: client()["x"] == 0, 5)
+    y = client()["y"]
+    move("y", 12)
+    wait_for(lambda: client()["y"] > y, 5)
+    for _ in range(3):
+        move("x", 6)
+    try:
+        wait_for(lambda: client()["x"] > 0, 5)
+    except TimeoutError as error:
+        raise AssertionError("Remote pointer stuck on the left edge after preset change") from error
+    host("layout")
+    time.sleep(.25)
+    for _ in range(10):
+        move("x", -12)
+    key = {"type":"qcode", "data":"f8"}
+    host.event("key", key=key, down=True)
+    try:
+        wait_for(lambda: host()["f8"] and not client()["f8"], 4)
+    finally:
+        host.event("key", key=key, down=False)
+    wait_for(lambda: not host()["f8"], 4)
+
+
 def pair(a, b, report, vm):
     def step(label):
         report(label)
@@ -199,6 +246,8 @@ def pair(a, b, report, vm):
         step("real pointer crosses edge, remote key and button, return")
         a.cross(b)
         wait_for(lambda: a()["returned"] and b()["left"])
+        step("remote pointer escapes left edge after preset change and host cursor relocation")
+        displaced_pointer(a, b)
         step("abrupt network loss with held key and reconnect")
         a.cross(b, disconnect=True)
         reconnect()

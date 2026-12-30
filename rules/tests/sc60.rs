@@ -1,6 +1,38 @@
 mod screens;
 use screens::*;
 use switchly_rules::layout::effective;
+use switchly_rules::pointer::{Effect, Pointer};
+
+#[test]
+fn switching_b_to_pc_keeps_a_and_tracks_the_moved_host_display() {
+    for preset_first in [false, true] {
+        let mut pair = work();
+        // C starts to the right of B in Windows. B changes input and C moves to x=0.
+        pair.pc[1].display.rect.x = 2560;
+        let route = |pair: &Pair| effective(&pair.saved, |t| pair.resolve(t));
+        let mut p = Pointer::new("local", route(&pair), (2700, 500)).unwrap();
+        assert_eq!(p.motion((2560, 500), false), Effect::Enter);
+        assert_eq!(p.motion((-2560, 0), false), Effect::Remote);
+        assert_eq!(p.motion((-1919, 0), false), Effect::Remote);
+        assert_eq!(p.target(), ("laptop", "laptop-A", (0, 500)));
+        for preset in [preset_first, !preset_first] {
+            if preset {
+                pair.saved[1].peer = "local".into();
+                pair.saved[1].id = pair.pc[0].display.id.clone();
+            } else {
+                pair.laptop[1].active = false;
+                pair.pc[0].display.rect.x = -2560;
+                pair.pc[1].display.rect.x = 0;
+            }
+            assert!(p.reconfigure(route(&pair)));
+            assert_eq!(p.target(), ("laptop", "laptop-A", (0, 500)));
+        }
+        assert_eq!(p.anchor(), (540, 960));
+        assert_eq!(p.motion((12, 4), false), Effect::Remote);
+        assert_eq!(p.target(), ("laptop", "laptop-A", (12, 504)));
+        assert_eq!(p.home(), (0, 500));
+    }
+}
 
 #[test]
 fn work_excludes_the_pc_copy_of_b_but_does_not_move_a_dialog_on_it_in_013() {

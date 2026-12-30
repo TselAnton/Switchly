@@ -243,6 +243,10 @@ fn fixture(cmd: &str, param: &str) -> Result<()> {
             .set()
             .file_list(&[Path::new("probe.exe").canonicalize()?.as_path()])?,
         "edge" => unsafe { ensure!(SetCursorPos(GetSystemMetrics(SM_CXSCREEN) - 1, 220) != 0) },
+        "displace" => unsafe {
+            let mut point = POINT::default();
+            ensure!(GetCursorPos(&mut point) != 0 && SetCursorPos(0, point.y) != 0);
+        },
         "center" => unsafe { ensure!(SetCursorPos(400, 300) != 0) },
         _ => anyhow::bail!("unknown fixture"),
     }

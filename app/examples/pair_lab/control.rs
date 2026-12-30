@@ -163,7 +163,11 @@ pub fn run(input: impl BufRead + Send + 'static, mut output: impl Write, node: &
                             peer: id,
                             id: b.id.clone(),
                             area: switchly_rules::display::Rect {
-                                x: a.rect.right(),
+                                x: if param == "left" {
+                                    a.rect.x - b.rect.w
+                                } else {
+                                    a.rect.right()
+                                },
                                 y: a.rect.y,
                                 ..b.rect
                             },
