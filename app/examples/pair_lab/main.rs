@@ -1,0 +1,254 @@
+//! Guest only. No test interface is linked into Switchly.exe.
+mod control;
+use anyhow::{Result, ensure};
+use arboard::{Clipboard, ImageData};
+use std::{fs::OpenOptions, io::BufReader, os::windows::fs::OpenOptionsExt, path::Path};
+use switchly::service;
+use windows_sys::Win32::{
+    Foundation::POINT,
+    System::DataExchange::GetClipboardSequenceNumber,
+    UI::{
+        Input::KeyboardAndMouse::GetAsyncKeyState,
+        WindowsAndMessaging::{GetCursorPos, GetSystemMetrics, SM_CXSCREEN, SetCursorPos},
+    },
+};
+
+const PIXELS: [u8; 8] = [200, 50, 30, 255, 10, 90, 255, 255];
+const MARK: &str = "Switchly 🖱\r\nПривет 世界 ";
+static DESKTOP: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+
+fn run_bounded(
+    command: &mut std::process::Command,
+    limit: std::time::Duration,
+) -> Result<Option<std::process::ExitStatus>> {
+    let mut process = command.spawn()?;
+    let start = std::time::Instant::now();
+    loop {
+        if let Some(status) = process.try_wait()? {
+            return Ok(Some(status));
+        }
+        if start.elapsed() >= limit {
+            process.kill()?;
+            process.wait()?;
+            return Ok(None);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+fn desktop() -> Result<serde_json::Value> {
+    use std::{fs, process::Command, time::Duration};
+    let setup = ('D'..='J')
+        .map(|c| std::path::PathBuf::from(format!(r"{c}:\SWSETUP.EXE")))
+        .find(|path| path.is_file())
+        .ok_or_else(|| anyhow::anyhow!("setup missing"))?;
+    let root = std::path::PathBuf::from(std::env::var("LOCALAPPDATA")?).join("Switchly");
+    ensure!(!root.exists());
+    let package = switchly::discovery::fingerprint(&fs::read(&setup)?);
+    let status = run_bounded(
+        Command::new(&setup).arg("--silent"),
+        Duration::from_secs(100),
+    )?;
+    let exe = root.join("current/switchly.exe");
+    let installed =
+        status.is_some_and(|s| s.success()) && exe.is_file() && root.join("Update.exe").is_file();
+    let mut result = serde_json::json!({"setup":package,"installed":installed,
+        "restored":false,"setup_timeout":status.is_none(),"clean":false,"hash":""});
+    if !installed {
+        return Ok(result);
+    }
+    result["hash"] = switchly::discovery::fingerprint(&fs::read(&exe)?).into();
+    let smoke = || -> Result<serde_json::Value> {
+        let file = exe.with_extension("smoke");
+        let before = fs::read_to_string(&file).unwrap_or_default().len();
+        let status = run_bounded(Command::new(&exe).arg("--smoke"), Duration::from_secs(70))?;
+        let trace = fs::read_to_string(&file).unwrap_or_default();
+        let steps = trace
+            .get(before..)
+            .unwrap_or("")
+            .split_whitespace()
+            .collect::<Vec<_>>();
+        let restored = status.is_some_and(|s| s.success())
+            && steps
+                == [
+                    "opening", "web", "ready", "sync", "painted", "show", "shown", "restored",
+                ];
+        Ok(
+            serde_json::json!({"restored":restored,"steps":steps.len(),"exit":status.and_then(|s|s.code()),"timed_out":status.is_none()}),
+        )
+    };
+    result["baseline"] = smoke()?;
+    result["clean"] = result["baseline"]["restored"].clone();
+    result["restored"] = result["clean"].clone();
+    let cd = setup.parent().unwrap();
+    if result["clean"] == false && cd.join("MESA.DLL").is_file() {
+        // App-local deployment on the throwaway guest only, after the unmodified smoke run.
+        for (src, dst) in [
+            ("MESA.DLL", "opengl32.dll"),
+            ("GALLIUM.DLL", "libgallium_wgl.dll"),
+        ] {
+            let target = exe.with_file_name(dst);
+            ensure!(!target.exists());
+            fs::copy(cd.join(src), target)?;
+        }
+        result["mesa"] = smoke()?;
+        result["restored"] = result["mesa"]["restored"].clone();
+        if result["restored"] == false {
+            let runtime = run_bounded(
+                Command::new(cd.join("WEBVIEW.EXE")).args(["/silent", "/install"]),
+                Duration::from_secs(210),
+            )?;
+            result["webview_exit"] = runtime.and_then(|s| s.code()).into();
+            result["webview_timeout"] = runtime.is_none().into();
+            result["mesa_webview"] = smoke()?;
+            result["restored"] = result["mesa_webview"]["restored"].clone();
+        }
+    }
+    Ok(result)
+}
+static WINDOW_PID: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+
+fn app_window() -> Option<(
+    windows_sys::Win32::Foundation::HWND,
+    windows_sys::Win32::Foundation::RECT,
+)> {
+    use windows_sys::{Win32::UI::WindowsAndMessaging::*, w};
+    let expected = *WINDOW_PID.get()?;
+    let mut pid = 0;
+    let mut rect = Default::default();
+    // Only observe the top-level window of the installed process launched by this guest.
+    unsafe {
+        let hwnd = FindWindowW(std::ptr::null(), w!("Switchly"));
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        (pid == expected && IsWindowVisible(hwnd) != 0 && GetWindowRect(hwnd, &mut rect) != 0)
+            .then_some((hwnd, rect))
+    }
+}
+
+fn fixture(cmd: &str, param: &str) -> Result<()> {
+    match cmd {
+        "window" => {
+            ensure!(DESKTOP.get().is_some_and(|r| r["restored"] == true));
+            let exe = std::path::PathBuf::from(std::env::var("LOCALAPPDATA")?)
+                .join("Switchly/current/switchly.exe");
+            let app = std::process::Command::new(exe).spawn()?;
+            ensure!(WINDOW_PID.set(app.id()).is_ok());
+        }
+        "position" => {
+            use windows_sys::Win32::UI::WindowsAndMessaging::*;
+            let (handle, _) = app_window().ok_or_else(|| anyhow::anyhow!("window missing"))?;
+            unsafe {
+                ensure!(
+                    SetWindowPos(handle, HWND_TOP, 12, 16, 0, 0, SWP_NOSIZE | SWP_SHOWWINDOW) != 0
+                );
+                SetForegroundWindow(handle);
+            }
+        }
+        "point" => {
+            use windows_sys::Win32::UI::WindowsAndMessaging::*;
+            let (handle, r) = app_window().ok_or_else(|| anyhow::anyhow!("window missing"))?;
+            let (x, y) = match param {
+                "header" => (135, 12),
+                "logo" => (37, 41),
+                "role" => (437, 41),
+                _ => anyhow::bail!("unknown point"),
+            };
+            let point = POINT {
+                x: r.left + x,
+                y: r.top + y,
+            };
+            unsafe {
+                ensure!(SetCursorPos(point.x, point.y) != 0);
+                ensure!(GetAncestor(WindowFromPoint(point), GA_ROOT) == handle);
+            }
+        }
+        "desktop" => {
+            ensure!(DESKTOP.set(desktop()?).is_ok());
+        }
+        "text" => Clipboard::new()?.set_text(format!("{MARK}{}", param.parse::<u8>()?))?,
+        "image" => {
+            let mut pixels = PIXELS;
+            pixels[0] = if param.is_empty() { 1 } else { param.parse()? };
+            Clipboard::new()?.set_image(ImageData {
+                width: 2,
+                height: 1,
+                bytes: pixels.as_slice().into(),
+            })?
+        }
+        "folder" => Clipboard::new()?
+            .set()
+            .file_list(&[std::env::current_dir()?])?,
+        "file" => Clipboard::new()?
+            .set()
+            .file_list(&[Path::new("probe.exe").canonicalize()?.as_path()])?,
+        "edge" => unsafe { ensure!(SetCursorPos(GetSystemMetrics(SM_CXSCREEN) - 1, 220) != 0) },
+        "center" => unsafe { ensure!(SetCursorPos(400, 300) != 0) },
+        _ => anyhow::bail!("unknown fixture"),
+    }
+    Ok(())
+}
+fn observe(state: &mut serde_json::Value) {
+    if let Some(desktop) = DESKTOP.get() {
+        state["desktop"] = desktop.clone();
+    }
+    let content = Clipboard::new().ok().and_then(|mut cb| {
+        if let Ok(s) = cb.get_text() {
+            return s.strip_prefix(MARK)?.parse::<i32>().ok();
+        }
+        let img = cb.get_image().ok()?;
+        (img.width == 2 && img.height == 1 && img.bytes.get(1..) == Some(&PIXELS[1..]))
+            .then(|| -i32::from(img.bytes[0]))
+    });
+    state["content"] = content.into();
+    // The lab runs only on an isolated test guest with synthetic data.
+    unsafe {
+        use windows_sys::{
+            Win32::UI::WindowsAndMessaging::{FindWindowW, IsWindowVisible},
+            w,
+        };
+        let label = FindWindowW(w!("STATIC"), w!("B1"));
+        state["label"] = (!label.is_null() && IsWindowVisible(label) != 0).into();
+        let mut p = POINT::default();
+        GetCursorPos(&mut p);
+        state["x"] = p.x.into();
+        state["y"] = p.y.into();
+        if let Some((_, r)) = app_window() {
+            state["window"] = serde_json::json!([r.left, r.top]);
+        }
+        state["sequence"] = GetClipboardSequenceNumber().into();
+        for (key, vk) in [("f8", 0x77), ("shift", 16), ("button", 1)] {
+            state[key] = (GetAsyncKeyState(vk) < 0).into();
+        }
+    }
+}
+fn main() -> Result<()> {
+    ensure!(std::env::args().nth(1).as_deref() == Some("--guest"));
+    let name = std::env::var("COMPUTERNAME")?;
+    ensure!(matches!(name.as_str(), "SWPAIR10" | "SWPAIR11") && Path::new(r"C:\pair.cmd").exists());
+    let port = OpenOptions::new()
+        .share_mode(0)
+        .read(true)
+        .write(true)
+        .open(r"\\.\COM1")?;
+    control::run(
+        BufReader::with_capacity(1, port.try_clone()?),
+        port,
+        &name[6..],
+    )
+}
+
+#[test]
+fn stalled_smoke_is_reaped() -> Result<()> {
+    use std::{process::Command, time::Duration};
+    // Only the isolated child runs the artificial delay.
+    if std::env::var_os("SWITCHLY_TEST_DELAY").is_some() {
+        std::thread::sleep(Duration::from_secs(20));
+        return Ok(());
+    }
+    let mut child = Command::new(std::env::current_exe()?);
+    child
+        .args(["--exact", "stalled_smoke_is_reaped"])
+        .env("SWITCHLY_TEST_DELAY", "1");
+    ensure!(run_bounded(&mut child, Duration::from_millis(150))?.is_none());
+    Ok(())
+}

@@ -1,0 +1,9 @@
+/.tools/
+/target/
+/dist/
+/artifacts/
+*.pdb
+*.dpapi
+*.pfx
+*.p12
+*.key
