@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.1.3] · 2026-12-30
+
 ### Added
 
 - Тестовый установщик SwitchlyDev из ветки develop. У него отдельные настройки, пресеты и ключи. Новые сборки доступны в GitHub Actions.
@@ -27,5 +29,6 @@
 - Журнал подключений и переходов курсора, поиск и локальные технические логи.
 - Установщик Windows и обновления из GitHub Releases с проверкой подписи пакета и подтверждением на каждом ПК.
 
-[Unreleased]: https://github.com/TselAnton/Switchly/compare/v0.1.2...develop
+[Unreleased]: https://github.com/TselAnton/Switchly/compare/v0.1.3...develop
+[0.1.3]: https://github.com/TselAnton/Switchly/releases/tag/v0.1.3
 [0.1.2]: https://github.com/TselAnton/Switchly/releases/tag/v0.1.2

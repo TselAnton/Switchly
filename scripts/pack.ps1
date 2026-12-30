@@ -1,4 +1,4 @@
-param([string]$Version='0.1.2',[string]$Directory='dist',[string]$Id='Switchly',[switch]$DebugBuild)
+param([string]$Version='0.1.3',[string]$Directory='dist',[string]$Id='Switchly',[switch]$DebugBuild)
 $ErrorActionPreference='Stop'
 $profile=if ($Id -eq 'SwitchlyDev') { 'develop' } elseif ($DebugBuild) { 'debug' } else { 'release' }
 $stage=Join-Path 'target' "pack-$Id"
