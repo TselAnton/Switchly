@@ -17,7 +17,7 @@
 
 Для обеих ОС подходит [цель Rust x86_64-pc-windows-msvc](https://doc.rust-lang.org/rustc/platform-support/windows-msvc.html). Проверять различия доступных функций. Например, у [QueryDisplayConfig](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-querydisplayconfig) есть флаг поддержки виртуальной частоты обновления, доступный только начиная с Windows 11. По [рекомендациям Microsoft](https://learn.microsoft.com/en-us/windows/compatibility/windows-11/) совместимость приложения нужно проверять на каждой ОС.
 
-План — запустить одну сборку на Windows 10 22H2 x64 и Windows 11 x64, проверить запуск интерфейса, обнаружение экранов, передачу ввода и буфера, сон и восстановление в обеих ролях. Совместимость зависимостей и готового приложения пока не проверена.
+План — запустить одну сборку на Windows 10 22H2 x64 и Windows 11 x64, проверить запуск интерфейса, обнаружение экранов, передачу ввода и буфера, сон и восстановление в обеих ролях. Сборка проверена на Windows 11 x64 с Rust GNU и MinGW-w64. Для точного переноса оформления добавлены Wry и WebView2 внутри eframe. Windows 10 ещё не проверена. См. [И-1, И-8](implementation.md).
 
 ## Компромиссы
 
