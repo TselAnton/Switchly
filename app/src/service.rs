@@ -1,6 +1,7 @@
 use crate::{
     diagnostics::{Area, Diagnostics, End, Recorder, Technical},
     discovery::{self, Discovery, Host},
+    display_control::{Change, Worker},
     hooks::{Capture, Link, Playback},
     monitors,
     pair::{self, Side},
@@ -20,7 +21,9 @@ use std::{
 use switchly_rules::{
     Role, Startup,
     display::{Display, Tile},
-    wire::{Catalog, DisplayFailure, DisplayResult, DisplaySession, Packet, RequestState},
+    wire::{
+        Catalog, DisplayFailure, DisplayResult, DisplaySession, Packet, RequestState, Selection,
+    },
 };
 use tokio::{
     runtime::Runtime,
@@ -148,6 +151,7 @@ pub struct Peer {
     pub available: Vec<Display>,
     pub displays: DisplaySession,
     pub display_result: Option<DisplayResult>,
+    requested: Option<(Option<String>, Vec<String>)>,
     link: Link,
 }
 impl Drop for Peer {
@@ -156,9 +160,10 @@ impl Drop for Peer {
     }
 }
 enum Notice {
+    Select(String, usize, Selection),
     DisplayResult(String, usize, DisplayResult),
     Ask(Request),
-    Ready(String, Peer, oneshot::Sender<()>),
+    Ready(String, Box<Peer>, oneshot::Sender<()>),
     Screens(String, usize, Catalog),
     Failed(String),
 }
@@ -192,6 +197,12 @@ pub struct Service {
     pub state: Startup,
     run: Option<Run>,
     pub local: Vec<Display>,
+    worker: Option<Worker>,
+    excluded: Vec<Display>,
+    selected: Vec<String>,
+    revision: u64,
+    new_peer: bool,
+    release_at: Option<Instant>,
     next: Instant,
     refresh: Instant,
     display_scan: Option<oneshot::Receiver<Vec<Display>>>,
@@ -225,6 +236,12 @@ impl Service {
             state: Startup::default(),
             run: None,
             local: monitors::enumerate(),
+            worker: None,
+            excluded: vec![],
+            selected: vec![],
+            revision: 0,
+            new_peer: false,
+            release_at: None,
             next: Instant::now(),
             refresh: Instant::now() + Duration::from_secs(2),
             display_scan: None,
@@ -234,6 +251,184 @@ impl Service {
             epoch: 0,
             suspended: false,
         })
+    }
+    pub fn enable_displays(&mut self, worker: Worker) {
+        self.worker = Some(worker);
+    }
+    pub fn available(&self) -> Vec<Display> {
+        self.local.iter().chain(&self.excluded).cloned().collect()
+    }
+    fn catalog(&self) -> Catalog {
+        Catalog {
+            active: self.local.clone(),
+            excluded: self.excluded.clone(),
+        }
+    }
+    fn warn_display(&mut self, name: &str, failure: DisplayFailure, restoring: bool) {
+        let reason = match failure {
+            DisplayFailure::Unavailable => "дисплей недоступен",
+            DisplayFailure::Rejected => "Windows отклонила схему",
+            DisplayFailure::Mismatch => "конфигурация экранов изменилась",
+            DisplayFailure::RecoveryUnavailable => "нет связи с процессом восстановления",
+        };
+        let action = if restoring {
+            "Проверьте экраны в Windows."
+        } else {
+            "Ввод доступен на активных экранах пресета."
+        };
+        self.status = format!("{name} · {reason}. {action}");
+        self.diagnostics.display_warning(&self.status);
+    }
+    fn receive_selection(&mut self, id: String, serial: usize, request: Selection) {
+        let current = self.available();
+        let Some(peer) = self
+            .peers
+            .get_mut(&id)
+            .filter(|p| p.link.conn.stable_id() == serial)
+        else {
+            return;
+        };
+        match peer.displays.receive(&request, &current) {
+            RequestState::New => {
+                peer.display_result = None;
+                self.release_at = None;
+                self.selected = request.ids.clone();
+                if let Some(worker) = &mut self.worker {
+                    worker.request(Change {
+                        ids: Some(request.ids.clone()),
+                        reply: Some((id, serial, request)),
+                    });
+                }
+            }
+            RequestState::Repeat => {
+                if let Some(result) = &peer.display_result {
+                    peer.link.enqueue(Packet::DisplayResult(result.clone()));
+                }
+            }
+            RequestState::Unavailable | RequestState::Invalid => {
+                peer.link.enqueue(Packet::DisplayResult(DisplayResult {
+                    session: request.session,
+                    revision: request.revision,
+                    actual: self.local.clone(),
+                    failure: Some(DisplayFailure::Unavailable),
+                }));
+            }
+            RequestState::Stale => {}
+        }
+    }
+    fn choose_displays(&mut self, book: &crate::book::Book) {
+        if self.worker.is_none() || self.state.role != Some(Role::Host) || self.suspended {
+            return;
+        }
+        let tiles = book.current().map_or(&[][..], |p| p.tiles.as_slice());
+        let wanted = |peer: &str, list: &[Display]| {
+            let mut ids: Vec<_> = tiles
+                .iter()
+                .filter(|t| t.peer == peer && list.iter().any(|d| d.id == t.id))
+                .map(|t| t.id.clone())
+                .collect();
+            ids.sort();
+            ids
+        };
+        let mut local = wanted("local", &self.available());
+        let mut any = false;
+        for (id, p) in &mut self.peers {
+            if p.available.is_empty() {
+                continue;
+            }
+            let ids = if local.is_empty() {
+                vec![]
+            } else {
+                wanted(id, &p.available)
+            };
+            any |= !ids.is_empty();
+            let key = (book.active.clone(), ids.clone());
+            if p.requested.as_ref() == Some(&key) {
+                continue;
+            }
+            self.revision += 1;
+            if let Some(request) = p.displays.issue(self.revision, ids, &p.available) {
+                p.requested = Some(key);
+                p.display_result = None;
+                p.link.enqueue(Packet::Select(request));
+            }
+        }
+        if !any {
+            local.clear();
+        }
+        if local.is_empty() && self.release_at.is_some() {
+            return;
+        }
+        let retry = !local.is_empty() && (self.new_peer || self.state.selected != book.active);
+        if any {
+            self.new_peer = false;
+        }
+        if local != self.selected || retry {
+            self.release_at = None;
+            self.selected = local.clone();
+            self.worker.as_mut().unwrap().request(Change {
+                ids: Some(local),
+                reply: None,
+            });
+        } else if !local.is_empty() {
+            self.release_at = None;
+        }
+    }
+    fn release_displays(&mut self) {
+        self.release_at = None;
+        if !self.selected.is_empty() || !self.excluded.is_empty() {
+            self.selected.clear();
+            if let Some(worker) = &mut self.worker {
+                worker.request(Change {
+                    ids: Some(vec![]),
+                    reply: None,
+                });
+            }
+        }
+    }
+    fn driver_tick(&mut self) {
+        if self.release_at.is_some_and(|t| t <= Instant::now()) {
+            self.release_displays();
+        }
+        let Some(worker) = &mut self.worker else {
+            return;
+        };
+        if self.refresh <= Instant::now() {
+            worker.request(Change {
+                ids: None,
+                reply: None,
+            });
+            self.refresh = Instant::now() + Duration::from_secs(2);
+        }
+        let Some(out) = worker.poll() else { return };
+        let changed = out.catalog.active != self.local || out.catalog.excluded != self.excluded;
+        self.local = out.catalog.active;
+        self.excluded = out.catalog.excluded;
+        if changed {
+            for p in self.peers.values() {
+                p.link.enqueue(Packet::Screens(self.catalog()));
+            }
+        }
+        if let Some(failure) = out.failure {
+            self.warn_display(
+                &self.settings.name.clone(),
+                failure,
+                out.change.ids.as_ref().is_some_and(Vec::is_empty),
+            );
+        }
+        if let Some((id, serial, r)) = out.change.reply
+            && let Some(peer) = self.peers.get_mut(&id)
+            && peer.link.conn.stable_id() == serial
+        {
+            let result = DisplayResult {
+                session: r.session,
+                revision: r.revision,
+                actual: self.local.clone(),
+                failure: out.failure,
+            };
+            peer.display_result = Some(result.clone());
+            peer.link.enqueue(Packet::DisplayResult(result));
+        }
     }
     pub fn configure(&mut self, mut next: Settings) -> Result<()> {
         next.name = next.name.trim().into();
@@ -271,6 +466,7 @@ impl Service {
         let _guard = self.runtime.enter();
         let (tx, rx) = mpsc::channel(32);
         let ctx = Arc::new(Context {
+            managed: self.worker.is_some(),
             log: self.diagnostics.recorder(),
             me: self.me.clone(),
             settings: self.settings.clone(),
@@ -356,6 +552,7 @@ impl Service {
         self.diagnostics.reset();
         self.attempted = false;
         self.peers.clear();
+        self.release_displays();
         self.requests.clear();
         self.run = None;
         if let Some(d) = self.discovery.as_mut() {
@@ -407,12 +604,26 @@ impl Service {
     }
     fn handle(&mut self, notice: Notice) -> Result<()> {
         match notice {
+            Notice::Select(id, serial, request) => self.receive_selection(id, serial, request),
             Notice::DisplayResult(id, serial, result) => {
                 if let Some(peer) = self.peers.get_mut(&id)
                     && peer.link.conn.stable_id() == serial
                     && peer.displays.accept(&result)
                 {
+                    let warning = result.failure.map(|failure| {
+                        (
+                            peer.name.clone(),
+                            failure,
+                            peer.requested
+                                .as_ref()
+                                .is_some_and(|(_, ids)| ids.is_empty()),
+                        )
+                    });
+                    peer.screens = result.actual.clone();
                     peer.display_result = Some(result);
+                    if let Some((name, failure, restoring)) = warning {
+                        self.warn_display(&name, failure, restoring);
+                    }
                 }
             }
             Notice::Ask(r) => self.requests.push_back(r),
@@ -441,13 +652,19 @@ impl Service {
                 }
                 ensure!(ack.send(()).is_ok());
                 self.diagnostics.connected(&id, &peer.name);
-                self.peers.insert(id, peer);
+                if self.worker.is_some() {
+                    peer.link.enqueue(Packet::Screens(self.catalog()));
+                }
+                self.peers.insert(id, *peer);
                 self.status.clear()
             }
             Notice::Screens(id, serial, list) => {
                 if let Some(peer) = self.peers.get_mut(&id)
                     && peer.link.conn.stable_id() == serial
                 {
+                    if peer.available.is_empty() && !list.active.is_empty() {
+                        self.new_peer = true;
+                    }
                     peer.available = list
                         .available()
                         .ok_or_else(|| anyhow::anyhow!("Неверный список экранов"))?;
@@ -466,6 +683,7 @@ impl Service {
         }
     }
     pub fn apply(&mut self, book: &crate::book::Book) -> Result<()> {
+        self.choose_displays(book);
         self.route(book)?;
         self.permissions();
         Ok(())
@@ -561,11 +779,14 @@ impl Service {
                 Err(oneshot::error::TryRecvError::Empty)
             )
         });
+        let mut lost = false;
+        let connected = !self.peers.is_empty();
         self.peers.retain(|id, p| {
             let reason = p.link.conn.close_reason();
             if reason.is_none() && !p.link.sender.is_closed() {
                 return true;
             }
+            lost |= session_end(reason.clone()) != End::Manual;
             self.diagnostics.ended(
                 id,
                 &p.name,
@@ -577,9 +798,21 @@ impl Service {
             );
             false
         });
+        if connected && self.peers.is_empty() {
+            if lost {
+                self.release_at = Some(Instant::now() + Duration::from_millis(300));
+            } else {
+                self.release_displays();
+            }
+        }
         if self.run.as_ref().is_some_and(|r| r.task.is_finished()) {
             self.run = None;
-            self.next = Instant::now() + Duration::from_secs(3);
+            self.next = Instant::now()
+                + if lost {
+                    Duration::ZERO
+                } else {
+                    Duration::from_secs(3)
+                };
         }
         if self.state.retry(self.run.is_some(), self.suspended) && Instant::now() >= self.next {
             self.next = Instant::now() + Duration::from_secs(2);
@@ -587,6 +820,7 @@ impl Service {
                 self.status = e.to_string()
             }
         }
+        self.driver_tick();
         // Display driver queries can stall a window move across monitors.
         // Consume only completed scans and keep at most one in flight.
         if let Some(scan) = &mut self.display_scan {
@@ -599,7 +833,7 @@ impl Service {
                 Err(oneshot::error::TryRecvError::Empty) => {}
             }
         }
-        if self.display_scan.is_none() && self.refresh <= Instant::now() {
+        if self.worker.is_none() && self.display_scan.is_none() && self.refresh <= Instant::now() {
             let (tx, rx) = oneshot::channel();
             self.runtime.spawn_blocking(move || {
                 let _ = tx.send(monitors::enumerate());
@@ -645,6 +879,7 @@ fn session_end(reason: Option<quinn::ConnectionError>) -> End {
     }
 }
 struct Context {
+    managed: bool,
     log: Recorder,
     me: Arc<Identity>,
     settings: Settings,
@@ -705,6 +940,7 @@ impl Context {
                 session.display_session,
             ),
             display_result: None,
+            requested: None,
             clip: clip.clone(),
             name: session.name.clone(),
             screens: vec![],
@@ -717,7 +953,7 @@ impl Context {
             },
         };
         self.tx
-            .send(Notice::Ready(session.id.clone(), peer, ack))
+            .send(Notice::Ready(session.id.clone(), Box::new(peer), ack))
             .await
             .map_err(|_| anyhow::anyhow!("Остановлено"))?;
         timeout(Duration::from_secs(3), accepted).await??;
@@ -739,12 +975,18 @@ impl Context {
                 p=outgoing.recv()=>p.ok_or_else(||anyhow::anyhow!("Остановлено"))?,
                 _=tick.tick()=>{
                 n+=1;
-                if n%5==0 && let Ok(screens)=tokio::task::spawn_blocking(monitors::enumerate).await && screens!=previous.active{
+                if !self.managed && n%5==0 && let Ok(screens)=tokio::task::spawn_blocking(monitors::enumerate).await && screens!=previous.active{
                 previous.active=screens;
                 screens_tx.send_replace(previous.clone());Packet::Screens(previous.clone())
                 }else{Packet::Ping}
                 }
                 };
+                if let Packet::Screens(list) = &packet
+                    && (list.active != previous.active || list.excluded != previous.excluded)
+                {
+                    previous = list.clone();
+                    screens_tx.send_replace(previous.clone());
+                }
                 timeout(Duration::from_millis(900), pair::write(&mut send, &packet)).await??;
             }
         };
@@ -770,6 +1012,18 @@ impl Context {
                 match packet {
                     Packet::Select(request) => {
                         ensure!(self.settings.client);
+                        if self.managed {
+                            if request.session == session.display_session {
+                                self.tx
+                                    .try_send(Notice::Select(
+                                        session.id.clone(),
+                                        conn.stable_id(),
+                                        request,
+                                    ))
+                                    .map_err(|_| anyhow::anyhow!("Очередь заполнена"))?;
+                            }
+                            continue;
+                        }
                         let current = screens_rx.borrow().clone();
                         let available = current
                             .available()
@@ -780,7 +1034,7 @@ impl Context {
                         {
                             continue;
                         }
-                        // Until the client has a local recovery helper, refuse all changes.
+                        // Headless clients without an owner cannot change the desktop.
                         let failure =
                             if matches!(state, RequestState::Invalid | RequestState::Unavailable) {
                                 DisplayFailure::Unavailable
@@ -893,6 +1147,7 @@ async fn two_endpoints_pair_exchange_and_reconnect() -> Result<()> {
     let dir = std::env::temp_dir().join(format!("sw-loop-log-{}", std::process::id()));
     let d = Diagnostics::new(dir.clone());
     let host = Context {
+        managed: false,
         log: d.recorder(),
         me: h.clone(),
         settings: Settings {
@@ -904,6 +1159,7 @@ async fn two_endpoints_pair_exchange_and_reconnect() -> Result<()> {
         trust: Default::default(),
     };
     let remote = Context {
+        managed: false,
         log: d.recorder(),
         me: c.clone(),
         settings: Settings {

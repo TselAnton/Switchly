@@ -1,8 +1,8 @@
 use super::*;
 use windows_sys::Win32::Graphics::Gdi::DISPLAYCONFIG_PATH_ACTIVE;
 
-fn sample() -> Inventory {
-    use switchly::monitors::Active;
+pub(crate) fn sample() -> Inventory {
+    use crate::monitors::Active;
     let mut inv = Inventory::default();
     for (n, id) in ["b", "c"].into_iter().enumerate() {
         let mut path = DISPLAYCONFIG_PATH_INFO {

@@ -1,5 +1,5 @@
 //! Guest only. No test interface is linked into Switchly.exe.
-mod config;
+use switchly::monitors as config;
 mod control;
 mod game;
 mod picker;
@@ -318,6 +318,9 @@ fn observe(state: &mut serde_json::Value) {
     }
 }
 fn main() -> Result<()> {
+    if std::env::args().nth(1).as_deref() == Some(config::owner::FLAG) {
+        return config::owner::run();
+    }
     ensure!(std::env::args().nth(1).as_deref() == Some("--guest"));
     let name = std::env::var("COMPUTERNAME")?;
     ensure!(matches!(name.as_str(), "SWPAIR10" | "SWPAIR11") && Path::new(r"C:\pair.cmd").exists());

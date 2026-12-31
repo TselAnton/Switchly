@@ -6,7 +6,7 @@ mod control;
 #[path = "../../src/service.rs"]
 mod service;
 use anyhow::{Result, ensure};
-use switchly::{book, diagnostics, pair, security, store};
+use switchly::{book, diagnostics, display_control, pair, security, store};
 
 mod clipboard {
     pub use switchly::clipboard::Channel;

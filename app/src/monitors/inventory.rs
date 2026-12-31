@@ -54,7 +54,10 @@ pub struct Inventory {
 }
 
 impl Inventory {
-    fn matches(&self, screens: &[super::Display]) -> bool {
+    pub(super) fn same_targets(&self, other: &Self) -> bool {
+        self.available == other.available
+    }
+    pub(super) fn matches(&self, screens: &[super::Display]) -> bool {
         let mut seen = BTreeSet::new();
         screens.len() == self.active.len()
             && screens.iter().all(|screen| {

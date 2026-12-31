@@ -1,22 +1,22 @@
-//! CCD exercise for disposable guests only. This code is absent from Switchly.exe.
+//! Build the temporary CCD graph from an immutable, validated snapshot.
+use super::{Inventory, inventory};
 use anyhow::{Context, Result, ensure};
 use std::collections::BTreeMap;
-use switchly::monitors::{Inventory, inventory};
 use switchly_rules::display::Rect;
 use windows_sys::Win32::Devices::Display::*;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 type Mode = (Rect, u32, (u32, u32));
-struct Scheme {
+pub(super) struct Scheme {
     paths: Vec<DISPLAYCONFIG_PATH_INFO>,
     modes: Vec<DISPLAYCONFIG_MODE_INFO>,
     expected: BTreeMap<String, Mode>,
 }
 
 impl Scheme {
-    fn build(original: &Inventory, ids: &[&str], primary: &str) -> Result<Self> {
+    pub(super) fn build(original: &Inventory, ids: &[&str], primary: &str) -> Result<Self> {
         ensure!(ids.contains(&primary), "Missing primary");
         let origin = original
             .active
@@ -67,7 +67,7 @@ impl Scheme {
         Ok(scheme)
     }
 
-    fn matches(&self, actual: &Inventory) -> bool {
+    pub(super) fn matches(&self, actual: &Inventory) -> bool {
         actual.active.len() == self.expected.len()
             && actual
                 .active
@@ -75,7 +75,7 @@ impl Scheme {
                 .all(|(id, a)| self.expected.get(id) == Some(&(a.rect, a.rotation, a.refresh)))
     }
 
-    fn submit(
+    pub(super) fn submit(
         &self,
         mut call: impl FnMut(u32) -> i32,
         poll: impl FnOnce() -> Result<Inventory>,
@@ -93,6 +93,23 @@ impl Scheme {
     }
 }
 
+impl Scheme {
+    pub(super) fn apply(&self) -> Result<(), &'static str> {
+        self.submit(
+            |flags| unsafe {
+                SetDisplayConfig(
+                    self.paths.len() as u32,
+                    self.paths.as_ptr(),
+                    self.modes.len() as u32,
+                    self.modes.as_ptr(),
+                    flags,
+                )
+            },
+            inventory,
+        )
+    }
+}
+
 /// The stock guests have one output. Exercise only its unchanged mode.
 pub fn guest_probe() -> Result<(), &'static str> {
     let before = inventory().map_err(|_| "inventory")?;
@@ -104,16 +121,5 @@ pub fn guest_probe() -> Result<(), &'static str> {
     if !scheme.matches(&before) {
         return Err("mismatch");
     }
-    scheme.submit(
-        |flags| unsafe {
-            SetDisplayConfig(
-                scheme.paths.len() as u32,
-                scheme.paths.as_ptr(),
-                scheme.modes.len() as u32,
-                scheme.modes.as_ptr(),
-                flags,
-            )
-        },
-        inventory,
-    )
+    scheme.apply()
 }

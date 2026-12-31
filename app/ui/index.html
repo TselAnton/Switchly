@@ -784,12 +784,12 @@ window.syncState=s=>{
  for(const m of Object.values(machines))m.online=false
  for(const d of Object.values(screens))d.live=false
  machine('local',alias)
- for(const d of s.local)screen('l',d,true)
+ for(const d of s.local)screen('l',{...d,excluded:!!s.activeLocal&&!s.activeLocal.some(a=>a.id===d.id)},true)
  for(const [peer,name] of Object.entries(s.trust))machine(peer,name)
  for(const p of s.peers){
  const k=machine(p.id,p.name)
  machines[k].online=true;machines[k].mode=p.mode
- for(const d of p.screens)screen(k,d,true)
+ for(const d of p.screens)screen(k,{...d,excluded:!!p.activeScreens&&!p.activeScreens.some(a=>a.id===d.id)},true)
  }
  if(initial){
  rawPresets=new Map(s.book.presets.map(({keep,...p})=>[p.id,p]));presets=s.book.presets.map(fromDisk)
@@ -1300,7 +1300,7 @@ function identify(on){
  $('#stage')?.classList.toggle('identifying',on)
  $('#identify')?.setAttribute('aria-pressed',String(on))
  if(!on||!$('#stage'))return
- send('identify',Object.entries(screens).filter(([,d])=>d.live).map(([id,d])=>[machines[id[0]].id,d.id,screenCode(id)]));identifyTimer=setTimeout(()=>identify(false),6000)
+ send('identify',Object.entries(screens).filter(([,d])=>d.live&&!d.excluded).map(([id,d])=>[machines[id[0]].id,d.id,screenCode(id)]));identifyTimer=setTimeout(()=>identify(false),6000)
 }
 
 document.addEventListener('keydown',e=>{if(e.key==='Escape')identify(false)})

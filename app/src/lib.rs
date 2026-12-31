@@ -3,6 +3,7 @@ pub mod channel;
 pub mod clipboard;
 pub mod diagnostics;
 pub mod discovery;
+pub mod display_control;
 pub mod hooks;
 pub mod inject;
 pub mod monitors;
