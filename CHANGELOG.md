@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.2.0] · 2026-12-31
+
 ### Added
 
 - При блокировке клиента соединение сохраняется, ввод и буфер приостанавливаются до возврата на обычный рабочий стол Windows. Даже после короткой паузы клиент отбрасывает события прежнего маршрута. Ввод PIN, пароля и управление UAC с хоста пока недоступны.
@@ -49,6 +51,7 @@
 - Журнал подключений и переходов курсора, поиск и локальные технические логи.
 - Установщик Windows и обновления из GitHub Releases с проверкой подписи пакета и подтверждением на каждом ПК.
 
-[Unreleased]: https://github.com/TselAnton/Switchly/compare/v0.1.3...develop
+[Unreleased]: https://github.com/TselAnton/Switchly/compare/v0.2.0...develop
+[0.2.0]: https://github.com/TselAnton/Switchly/releases/tag/v0.2.0
 [0.1.3]: https://github.com/TselAnton/Switchly/releases/tag/v0.1.3
 [0.1.2]: https://github.com/TselAnton/Switchly/releases/tag/v0.1.2
