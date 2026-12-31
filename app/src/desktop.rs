@@ -351,7 +351,7 @@ impl Desktop {
                     self.updates.offer = offer;
                 }
                 Ok(Outcome::Ready(update)) => {
-                    self.service.stop();
+                    self.service.stop_before_update();
                     update.restart()?;
                     self.exit = true;
                     ctx.send_viewport_cmd(Window::Close);

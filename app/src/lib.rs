@@ -5,6 +5,7 @@ pub mod diagnostics;
 pub mod discovery;
 pub mod display_control;
 pub mod hooks;
+pub mod host_session;
 pub mod inject;
 pub mod monitors;
 pub mod pair;

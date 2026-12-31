@@ -35,9 +35,15 @@ impl Worker {
                 if result.is_err() || ids == Some(&[]) && matches!(result, Ok((_, None))) {
                     helper = None;
                 }
-                if let Ok(response) = result {
-                    return response;
-                }
+                return result.unwrap_or_else(|_| {
+                    (
+                        Catalog {
+                            active: enumerate(),
+                            excluded: vec![],
+                        },
+                        Some(DisplayFailure::RecoveryUnavailable),
+                    )
+                });
             }
             let failed = ids.is_some_and(|v| !v.is_empty());
             (

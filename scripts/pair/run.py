@@ -196,7 +196,7 @@ def ports():
 
 
 @contextmanager
-def machine(n, pair_ports, install=False):
+def machine(n, pair_ports, install=False, *, capture_failure=True):
     check_space()
     log = LAB / f"qemu{n}.log"
     with ExitStack() as stack:
@@ -239,7 +239,7 @@ def machine(n, pair_ports, install=False):
         try:
             yield p, qmp, conn.sendall, serial
         except Exception:
-            if p.poll() is None:
+            if capture_failure and p.poll() is None:
                 try:
                     qmp("screendump", {"filename":f"failure{n}.ppm"})
                 except Exception:

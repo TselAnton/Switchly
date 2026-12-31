@@ -41,7 +41,8 @@ try {
     & ./scripts/kit.ps1 -Directory $Directory
     if ($PrepareVM) { Invoke-LocalStep python -B scripts/pair/run.py prepare }
     Invoke-LocalStep python -B scripts/pair/run.py full --package-dir $Directory
-    foreach ($name in 'local','graphics') {
+    Invoke-LocalStep python -B scripts/pair/host_lock.py
+    foreach ($name in 'local','graphics','lock') {
         $file = "artifacts/pair-$name.json"
         $result = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
         if ($result.status -ne 'passed' -or $result.version -ne $version -or !$result.tests.Count) {

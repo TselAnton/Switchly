@@ -616,7 +616,12 @@ impl Capture {
             .send((tiles, links))
             .map_err(|_| anyhow::anyhow!("Захват остановлен"))
     }
-    pub fn start(tiles: Vec<Tile>, links: Links, epoch: u64, log: Recorder) -> Result<Self> {
+    pub fn start(
+        tiles: Vec<Tile>,
+        links: Links,
+        epoch: u64,
+        log: Recorder,
+    ) -> Result<Option<Self>> {
         let (updates, changes) = crossbeam_channel::unbounded();
         let stop = Arc::new(AtomicBool::new(false));
         let cancel = stop.clone();
@@ -625,7 +630,11 @@ impl Capture {
         let (tx, rx) = std::sync::mpsc::channel();
         let thread = thread::spawn(move || {
             let parking = parking::Window::new();
-            let Some(point) = cursor() else { return };
+            // Windows may switch desktops between the WTS notice and hook startup.
+            let Some(point) = cursor() else {
+                let _ = tx.send(false);
+                return;
+            };
             let Some(mut pointer) = Pointer::new("local", tiles, point) else {
                 return;
             };
@@ -662,7 +671,7 @@ impl Capture {
                 if home != point {
                     warp(home);
                 }
-                let _ = tx.send(());
+                let _ = tx.send(true);
                 let mut msg = MSG::default();
                 while !cancel.load(Ordering::Acquire) {
                     while let Ok((tiles, links)) = changes.try_recv() {
@@ -709,14 +718,19 @@ impl Capture {
             }
             cancel.store(true, Ordering::Release);
         });
-        rx.recv_timeout(Duration::from_secs(2))
-            .inspect_err(|_| stop.store(true, Ordering::Release))?;
-        Ok(Self {
+        if !rx
+            .recv_timeout(Duration::from_secs(2))
+            .inspect_err(|_| stop.store(true, Ordering::Release))?
+        {
+            let _ = thread.join();
+            return Ok(None);
+        }
+        Ok(Some(Self {
             lost,
             updates,
             thread: Some(thread),
             stop,
-        })
+        }))
     }
     pub fn emergency(&self) -> bool {
         !self.lost.load(Ordering::Acquire)

@@ -51,6 +51,43 @@ pub fn certificate(get: impl Fn(&str) -> Option<String>) -> Option<Vec<u8>> {
     (!result.is_empty()).then_some(result)
 }
 
+// A goodbye for the old UDP endpoint can arrive after the next registration.
+// Keep a distinct DNS-SD key while retaining the certificate as peer identity.
+fn instance_name(cert: &[u8], port: u16) -> String {
+    format!("switchly-{}-{port}", &fingerprint(cert)[..20])
+}
+
+fn remember(records: &mut HashMap<String, Host>, key: String, host: Host) {
+    records.retain(|_, known| known.id != host.id);
+    records.insert(key, host);
+}
+
+#[test]
+fn late_goodbye_does_not_remove_a_renamed_host() {
+    let cert = b"identity";
+    let mut records = HashMap::new();
+    for (name, port) in [("old", 1), ("new", 2)] {
+        remember(
+            &mut records,
+            instance_name(cert, port),
+            Host {
+                name: name.into(),
+                id: fingerprint(cert),
+                cert: cert.to_vec(),
+                addresses: vec![],
+            },
+        );
+    }
+    records.remove(&instance_name(cert, 1));
+    let hosts: Vec<_> = records.into_values().collect();
+    assert_eq!(
+        choose(&hosts, "old", Some(&fingerprint(cert)))
+            .unwrap()
+            .name,
+        "new"
+    );
+}
+
 pub struct Discovery {
     daemon: ServiceDaemon,
     events: mdns_sd::Receiver<ServiceEvent>,
@@ -72,7 +109,7 @@ impl Discovery {
         let name = name.trim();
         anyhow::ensure!(valid_name(name), "Проверьте имя компьютера");
         self.withdraw();
-        let instance = format!("switchly-{}", &fingerprint(cert)[..20]);
+        let instance = instance_name(cert, port);
         let service = ServiceInfo::new(
             KIND,
             &instance,
@@ -116,7 +153,8 @@ impl Discovery {
                         .collect();
                     addresses.sort();
                     if !addresses.is_empty() {
-                        self.records.insert(
+                        remember(
+                            &mut self.records,
                             s.get_fullname().into(),
                             Host {
                                 id: fingerprint(&cert),

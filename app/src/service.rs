@@ -15,7 +15,10 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, VecDeque},
     net::SocketAddr,
-    sync::Arc,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{Duration, Instant},
 };
 use switchly_rules::{
@@ -179,6 +182,48 @@ impl Drop for Run {
     }
 }
 
+// Capture epochs occupy disjoint ranges. A pause cancels queued events from the
+// old range, including after a fast unlock. Always deliver the release frame.
+#[derive(Clone, Default)]
+struct Barrier(Arc<AtomicU64>, Arc<std::sync::atomic::AtomicBool>);
+impl Barrier {
+    fn allows(&self, packet: &Packet) -> bool {
+        !matches!(packet, Packet::Input(f) if f.target.is_some()
+            && f.epoch < self.0.load(Ordering::Acquire))
+    }
+}
+
+#[derive(Default)]
+struct HostRouting {
+    paused: bool,
+    capture: Option<Capture>,
+    routed_sessions: BTreeMap<String, usize>,
+    tiles: Vec<Tile>,
+    epoch: u64,
+    barrier: Barrier,
+    grants: Vec<(crate::clipboard::Channel, Link, u8)>,
+}
+impl HostRouting {
+    fn session(&mut self, paused: bool) {
+        self.paused = paused;
+        self.barrier.1.store(paused, Ordering::Release);
+        if paused {
+            self.barrier
+                .0
+                .store(self.epoch + (1 << 32), Ordering::Release);
+            for (clip, link, mode) in self.grants.drain(..) {
+                if let Some(packet) = clip.set(mode, false) {
+                    link.enqueue(packet);
+                }
+            }
+            // Dropping capture joins its worker and sends the final release.
+            self.capture = None;
+            self.tiles.clear();
+            self.routed_sessions.clear();
+        }
+    }
+}
+
 pub struct Service {
     pub diagnostics: Diagnostics,
     attempted: bool,
@@ -206,10 +251,8 @@ pub struct Service {
     next: Instant,
     refresh: Instant,
     display_scan: Option<oneshot::Receiver<Vec<Display>>>,
-    capture: Option<Capture>,
-    routed_sessions: BTreeMap<String, usize>,
-    tiles: Vec<Tile>,
-    epoch: u64,
+    routing: Arc<Mutex<HostRouting>>,
+    session_watch: Option<crate::host_session::Watch>,
     suspended: bool,
 }
 impl Service {
@@ -245,10 +288,8 @@ impl Service {
             next: Instant::now(),
             refresh: Instant::now() + Duration::from_secs(2),
             display_scan: None,
-            capture: None,
-            routed_sessions: Default::default(),
-            tiles: vec![],
-            epoch: 0,
+            routing: Default::default(),
+            session_watch: None,
             suspended: false,
         })
     }
@@ -463,10 +504,18 @@ impl Service {
         Ok(())
     }
     fn launch(&mut self) -> Result<()> {
+        if self.session_watch.is_none() {
+            let routing = self.routing.clone();
+            routing.lock().unwrap().session(true);
+            self.session_watch = Some(crate::host_session::Watch::start(move |paused| {
+                routing.lock().unwrap().session(paused);
+            }));
+        }
         let _guard = self.runtime.enter();
         let (tx, rx) = mpsc::channel(32);
         let ctx = Arc::new(Context {
             managed: self.worker.is_some(),
+            barrier: self.routing.lock().unwrap().barrier.clone(),
             log: self.diagnostics.recorder(),
             me: self.me.clone(),
             settings: self.settings.clone(),
@@ -539,10 +588,14 @@ impl Service {
         self.run = Some(Run { endpoint, task, rx });
         Ok(())
     }
+    pub fn stop_before_update(&mut self) {
+        self.stop();
+        // Join the local driver so the watchdog can restore before Velopack replaces files.
+        self.worker.take();
+    }
     pub fn stop(&mut self) {
-        self.capture = None;
-        self.routed_sessions.clear();
-        self.tiles.clear();
+        self.session_watch = None;
+        self.routing.lock().unwrap().session(true);
         for (id, peer) in &self.peers {
             self.diagnostics.ended(id, &peer.name, End::Manual)
         }
@@ -674,25 +727,34 @@ impl Service {
         }
         Ok(())
     }
-    fn permissions(&self) {
+    pub fn apply(&mut self, book: &crate::book::Book) -> Result<()> {
+        self.choose_displays(book);
+        self.state.selected = book.active.clone();
+        let mut route = self.routing.lock().unwrap();
+        if self.state.role == Some(Role::Host) && !self.suspended && !route.paused {
+            self.route(book, &mut route)?;
+        }
+        self.state.route = if route.capture.is_some() {
+            switchly_rules::Route::Managed
+        } else {
+            switchly_rules::Route::Windows
+        };
+        route.grants.clear();
         for (id, peer) in &self.peers {
-            let active = self.settings.client || self.tiles.iter().any(|t| &t.peer == id);
+            let active = !route.paused
+                && (self.settings.client || route.tiles.iter().any(|t| &t.peer == id));
+            if active {
+                route
+                    .grants
+                    .push((peer.clip.clone(), peer.link.clone(), self.settings.mode));
+            }
             if let Some(policy) = peer.clip.set(self.settings.mode, active) {
                 peer.link.enqueue(policy);
             }
         }
-    }
-    pub fn apply(&mut self, book: &crate::book::Book) -> Result<()> {
-        self.choose_displays(book);
-        self.route(book)?;
-        self.permissions();
         Ok(())
     }
-    fn route(&mut self, book: &crate::book::Book) -> Result<()> {
-        self.state.selected = book.active.clone();
-        if self.state.role != Some(Role::Host) || self.suspended {
-            return Ok(());
-        }
+    fn route(&self, book: &crate::book::Book, route: &mut HostRouting) -> Result<()> {
         let links = self
             .peers
             .iter()
@@ -705,7 +767,11 @@ impl Service {
                     let list = if t.peer == "local" {
                         &self.local
                     } else {
-                        &self.peers.get(&t.peer)?.screens
+                        &self
+                            .peers
+                            .get(&t.peer)
+                            .filter(|p| p.clip.remote_active())?
+                            .screens
                     };
                     list.iter().find(|d| d.id == t.id).map(|d| d.rect)
                 })
@@ -719,38 +785,42 @@ impl Service {
             .filter(|(id, _)| next.iter().any(|t| &t.peer == *id))
             .map(|(id, p)| (id.clone(), p.link.conn.stable_id()))
             .collect();
-        if next == self.tiles && sessions == self.routed_sessions {
+        if next == route.tiles && sessions == route.routed_sessions {
             return Ok(());
         }
         let replaced = sessions.iter().any(|(id, serial)| {
-            self.routed_sessions
+            route
+                .routed_sessions
                 .get(id)
                 .is_some_and(|old| old != serial)
         });
         if !next.is_empty()
             && !replaced
-            && let Some(c) = &self.capture
+            && let Some(c) = &route.capture
         {
             c.update(next.clone(), links)?;
-            self.tiles = next;
-            self.routed_sessions = sessions;
+            route.tiles = next;
+            route.routed_sessions = sessions;
             return Ok(());
         }
-        self.capture = None;
-        self.tiles.clear();
-        self.state.route = switchly_rules::Route::Windows;
+        route.capture = None;
+        route.tiles.clear();
         if !next.is_empty() {
-            self.epoch += 1 << 32;
-            self.capture = Some(Capture::start(
+            route.epoch += 1 << 32;
+            route.capture = Capture::start(
                 next.clone(),
                 links,
-                self.epoch,
+                route.epoch,
                 self.diagnostics.recorder(),
-            )?);
-            self.tiles = next;
-            self.state.route = switchly_rules::Route::Managed;
+            )?;
+            if route.capture.is_none() {
+                // Keep permissions off and retry with this preset when the desktop returns.
+                route.routed_sessions.clear();
+                return Ok(());
+            }
+            route.tiles = next;
         }
-        self.routed_sessions = sessions;
+        route.routed_sessions = sessions;
         Ok(())
     }
     pub fn power(&mut self, suspended: bool) {
@@ -841,9 +911,14 @@ impl Service {
             self.display_scan = Some(rx);
             self.refresh = Instant::now() + Duration::from_secs(2);
         }
-        if self.capture.as_ref().is_some_and(Capture::stopped) {
-            let emergency = self.capture.take().is_some_and(|c| c.emergency());
-            self.tiles.clear();
+        let mut route = self.routing.lock().unwrap();
+        if route.paused {
+            self.state.route = switchly_rules::Route::Windows;
+        }
+        if route.capture.as_ref().is_some_and(Capture::stopped) {
+            let emergency = route.capture.take().is_some_and(|c| c.emergency());
+            route.tiles.clear();
+            drop(route);
             self.state.capture_ended(emergency);
             if emergency {
                 self.stop()
@@ -880,6 +955,7 @@ fn session_end(reason: Option<quinn::ConnectionError>) -> End {
 }
 struct Context {
     managed: bool,
+    barrier: Barrier,
     log: Recorder,
     me: Arc<Identity>,
     settings: Settings,
@@ -987,7 +1063,9 @@ impl Context {
                     previous = list.clone();
                     screens_tx.send_replace(previous.clone());
                 }
-                timeout(Duration::from_millis(900), pair::write(&mut send, &packet)).await??;
+                if self.barrier.allows(&packet) {
+                    timeout(Duration::from_millis(900), pair::write(&mut send, &packet)).await??;
+                }
             }
         };
         let labels = std::sync::Mutex::new(Labels::default());
@@ -1000,12 +1078,21 @@ impl Context {
             }
         };
         let receiver = async {
+            let mut paused = false;
             loop {
                 let packet: Packet =
                     timeout(Duration::from_millis(1800), pair::read(&mut recv)).await??;
                 // A driver can relocate the client's cursor without a change of
                 // preset membership. Revisit parking even on an idle link (Ping).
-                if self.settings.client && screens_rx.has_changed()? {
+                if self.settings.client {
+                    let blocked = self.barrier.1.load(Ordering::Acquire);
+                    if blocked && !paused {
+                        // The desktop may already be inaccessible. Do not tear down QUIC.
+                        let _ = playback.stop();
+                    }
+                    paused = blocked;
+                }
+                if self.settings.client && !paused && screens_rx.has_changed()? {
                     screens_rx.mark_unchanged();
                     playback.displays_changed()?;
                 }
@@ -1069,7 +1156,7 @@ impl Context {
                         clip.receive(mode, active, revision)?;
                         // Only the host's active flag describes preset membership.
                         if self.settings.client {
-                            playback.participate(active)?;
+                            playback.participate(active && !paused)?;
                         }
                     }
                     Packet::Identify(codes) => {
@@ -1084,7 +1171,29 @@ impl Context {
                     }
                     Packet::Input(f) => {
                         ensure!(self.settings.client);
-                        playback.accept(f, &screens_rx.borrow().active)?
+                        if paused {
+                            continue;
+                        }
+                        // Frames queued before a mode change can refer to vanished coordinates.
+                        if f.target.as_ref().is_some_and(|(id, point)| {
+                            !screens_rx
+                                .borrow()
+                                .active
+                                .iter()
+                                .any(|d| d.id == *id && d.rect.contains(*point))
+                        }) {
+                            playback.stop()?;
+                            continue;
+                        }
+                        if let Err(error) = playback.accept(f, &screens_rx.borrow().active) {
+                            if self.barrier.1.load(Ordering::Acquire)
+                                || crate::host_session::current() != Some(false)
+                            {
+                                let _ = playback.stop();
+                            } else {
+                                return Err(error);
+                            }
+                        }
                     }
                 }
             }
@@ -1124,6 +1233,35 @@ impl Labels {
     }
 }
 #[test]
+fn lock_rejects_queued_input_but_allows_release_and_new_capture() {
+    use switchly_rules::wire::Frame;
+    let mut host = HostRouting::default();
+    host.session(false);
+    host.epoch = 1 << 32;
+    let frame = |epoch, target| {
+        Packet::Input(Frame {
+            epoch,
+            target,
+            seq: 1,
+            action: None,
+        })
+    };
+    let target = || Some(("screen".to_owned(), (0, 0)));
+    let old = frame(host.epoch + 7, target());
+    assert!(host.barrier.allows(&old));
+    host.session(true);
+    assert!(!host.barrier.allows(&old));
+    assert!(host.barrier.allows(&frame(host.epoch + 8, None)));
+    assert!(host.barrier.allows(&Packet::Ping));
+    host.session(false);
+    assert!(!host.barrier.allows(&old));
+    assert!(
+        host.barrier
+            .allows(&frame(host.epoch + (1 << 32), target()))
+    );
+}
+
+#[test]
 fn last_identify_survives_ping() {
     let mut q = Labels::default();
     for s in ["A1", "B2"] {
@@ -1148,6 +1286,7 @@ async fn two_endpoints_pair_exchange_and_reconnect() -> Result<()> {
     let d = Diagnostics::new(dir.clone());
     let host = Context {
         managed: false,
+        barrier: Barrier::default(),
         log: d.recorder(),
         me: h.clone(),
         settings: Settings {
@@ -1160,6 +1299,7 @@ async fn two_endpoints_pair_exchange_and_reconnect() -> Result<()> {
     };
     let remote = Context {
         managed: false,
+        barrier: Barrier::default(),
         log: d.recorder(),
         me: c.clone(),
         settings: Settings {

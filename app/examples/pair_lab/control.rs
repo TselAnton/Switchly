@@ -14,14 +14,21 @@ use switchly::{
 };
 use switchly_rules::display::Tile;
 
+fn node_service(store: Store) -> Result<Service> {
+    let mut s = Service::new(store)?;
+    s.enable_displays(crate::lab_driver()?);
+    Ok(s)
+}
 pub fn run(input: impl BufRead + Send + 'static, mut output: impl Write, node: &str) -> Result<()> {
     let store = Store::open("data".into(), "private".into())?;
-    let mut service = Service::new(store.clone())?;
+    let mut service = node_service(store.clone())?;
     let mut book = Book::default();
     let (tx, rx) = mpsc::sync_channel(1);
     let (resume, gate) = mpsc::sync_channel(1);
     let mut extra: Option<Service> = None;
     let mut events = [false; 4];
+    let mut last_connection: Option<quinn::Connection> = None;
+    let mut connections = 0u64;
     writeln!(output, "SWNODE {node}")?;
     output.flush()?;
     thread::spawn(move || {
@@ -139,16 +146,29 @@ pub fn run(input: impl BufRead + Send + 'static, mut output: impl Write, node: &
                 ..s.settings.clone()
             })?,
             "sleep" | "wake" => s.power(cmd == "sleep"),
+            "pause_session" | "resume_session" => s.test_lock(cmd == "pause_session"),
             "clear" => book = Book::default(),
             "reload" => {
                 service.stop();
                 book = Book::default();
-                service = Service::new(store.clone())?;
+                service = node_service(store.clone())?;
             }
             "layout" | "identify" => {
                 let id = remote()?;
-                let a = s.local.first().context("local screen")?;
-                let b = s.peers[&id].screens.first().context("remote screen")?;
+                let local = s.available();
+                let pick = |d: &&switchly_rules::display::Display| {
+                    if param == "second" {
+                        u32::MAX - d.number
+                    } else {
+                        d.number
+                    }
+                };
+                let a = local.iter().min_by_key(pick).context("local screen")?;
+                let b = s.peers[&id]
+                    .available
+                    .iter()
+                    .min_by_key(pick)
+                    .context("remote screen")?;
                 if cmd == "identify" {
                     s.identify(vec![(id, b.id.clone(), "B1".to_owned())])?;
                 } else {
@@ -204,6 +224,14 @@ pub fn run(input: impl BufRead + Send + 'static, mut output: impl Write, node: &
                 *flag |= row.message.contains(text);
             }
         }
+        // Compare only live handles. Never expose Quinn's process-local identifier.
+        let connection = s.test_connection();
+        if connection.map(quinn::Connection::stable_id)
+            != last_connection.as_ref().map(quinn::Connection::stable_id)
+        {
+            last_connection = connection.cloned();
+            connections += u64::from(connection.is_some());
+        }
         let mut state = json!({
             "lost":events[0],"restored":events[1],"returned":events[2],"left":events[3],
             "extra_code":extra.as_ref().and_then(|s|s.requests.front()).map(|r|fingerprint(r.code.as_bytes())),
@@ -212,7 +240,12 @@ pub fn run(input: impl BufRead + Send + 'static, mut output: impl Write, node: &
             "code":s.requests.front().map(|r|fingerprint(r.code.as_bytes())),
             "trusted":s.trust.peers.len(), "pinned":s.settings.pin.is_some(),
             "running":s.state.role.is_some(), "hosts":s.hosts.len(),
+            "local_active":s.local.len(),"available":s.available().len(),
+            "primary":s.local.iter().find(|d| d.rect.x==0 && d.rect.y==0).map(|d| d.number),
+            "display_ok":peer.and_then(|p|p.display_result.as_ref()).map(|r|r.failure.is_none()),
             "managed":s.state.route==switchly_rules::Route::Managed,
+            "selected":s.state.selected.as_deref()==Some("lab"),
+            "connection":connections,
             "peers":s.peers.len(),"screens":peer.map_or(0, |p|p.screens.len()),
             "generation":generation, "mirror":generation.rotate_left(32),
             "send":d.send,"receive":d.receive
