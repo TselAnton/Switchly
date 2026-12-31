@@ -127,6 +127,25 @@ fn desktop() -> Result<serde_json::Value> {
             result["restored"] = result["mesa_webview"]["restored"].clone();
         }
     }
+    if result["restored"] == true {
+        // Only the disposable guest runs this trusted fixture against its own new installation.
+        let script = include_str!("../../../scripts/installation-test.ps1");
+        let mut test = Command::new("powershell.exe");
+        test.args(["-NoLogo", "-NonInteractive", "-NoProfile", "-Command"])
+            .arg(format!("& {{\n{script}\n}} -Guest"))
+            .env("SW_TEST_SETUP", &setup)
+            .env("SW_TEST_HASH", result["hash"].as_str().unwrap())
+            .env(
+                "SW_TEST_MESA",
+                if result["clean"] == false {
+                    "yes"
+                } else {
+                    "no"
+                },
+            );
+        let outcome = run_bounded(&mut test, Duration::from_secs(420))?;
+        result["lifecycle"] = outcome.is_some_and(|status| status.success()).into();
+    }
     Ok(result)
 }
 static WINDOW_PID: std::sync::OnceLock<u32> = std::sync::OnceLock::new();

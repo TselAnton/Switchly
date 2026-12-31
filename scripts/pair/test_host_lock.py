@@ -58,8 +58,10 @@ class HostLockTests(unittest.TestCase):
         from host_lock import run_cases
         guests.return_value.__enter__.return_value = (Mock(), Mock())
         observe.side_effect = [TimeoutError(), None, None, None]
+        results = []
         with self.assertRaises(AssertionError):
-            run_cases()
+            run_cases(results.append)
+        self.assertEqual([r["status"] for r in results], ["failed", "passed", "passed", "passed"])
         self.assertEqual([c.args[2:] for c in observe.call_args_list],
                          [(True, True), (False, True), (True, False), (False, False)])
         self.assertEqual(guests.return_value.__exit__.call_count, 4)

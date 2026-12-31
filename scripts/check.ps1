@@ -27,7 +27,7 @@ Invoke-CargoCheckStep build --locked --workspace --release
 
 if ($Pair -ne 'None') {
     Invoke-CargoCheckStep test --locked --workspace --release -j 2
-    Invoke-CargoCheckStep test --locked --release -p switchly --example pair_lab -j 2
+    Invoke-CargoCheckStep test --locked --release --workspace --examples -j 2
     Invoke-CargoCheckStep build --locked --release -p switchly --example pair_local --example pair_lab -j 2
     Invoke-PairPython scripts/pair/run.py local
 }

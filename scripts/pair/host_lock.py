@@ -106,16 +106,20 @@ def assert_paused(host, client, before):
 def connect(host, client):
     host("host")
     client("client")
-    wait_for(lambda: host()["code"] and client()["code"])
+    # These scenarios start immediately after two cold boots, before desktop services settle.
+    print("Awaiting discovery and pairing", flush=True)
+    wait_for(lambda: host()["code"] and client()["code"], 60)
     verify_codes(host()["code"], client()["code"])
     client("yes")
     host("yes")
+    print("Awaiting both screen inventories", flush=True)
     wait_for(lambda: all(node()["screens"] for node in (host, client)))
     for node in (host, client):
         node("mode 0")
         node("center")
     host("layout")
-    wait_for(lambda: host()["managed"] and all(
+    print("Awaiting the applied preset and clipboard policy", flush=True)
+    wait_for(lambda: host()["display_ok"] is True and host()["managed"] and all(
         s["send"] and s["receive"] for s in (host(), client())))
 
 
@@ -147,7 +151,10 @@ def observe(host, client, remote, automatic):
     before = host()["generation"]
     connection = host()["connection"]
     require(not locked(host), "Expected unlocked host")
+    print("Checking local pointer motion before the transition", flush=True)
+    require(not activity(host, host, 1), "Locked before the transition")
     if remote:
+        print("Awaiting remote pointer entry", flush=True)
         host("edge")
         time.sleep(.25)
         for _ in range(6):
@@ -193,17 +200,25 @@ def observe(host, client, remote, automatic):
     print("Host locked, input released, clipboard paused and peers present", flush=True)
 
 
-def run_cases():
+def run_cases(record=lambda case: None):
     incomplete = []
     for automatic in (True, False):
         for remote in (True, False):
             print("Automatic:", automatic, "pointer on client:", remote, flush=True)
+            case = {"host": True, "automatic": automatic, "remote": remote, "status":"failed"}
             try:
                 with guests() as (host, client):
                     observe(host, client, remote, automatic)
+                case["status"] = "passed"
             except (TimeoutError, AssertionError) as error:
-                print("Inconclusive:", str(error), flush=True)
+                import traceback
+                frames = traceback.extract_tb(error.__traceback__)
+                case["line"] = next((f.lineno for f in reversed(frames)
+                                     if f.filename == __file__), 0)
+                print("Inconclusive at line", case["line"], str(error), flush=True)
                 incomplete.append((automatic, remote))
+            finally:
+                record(case)
     require(not incomplete, f"Inconclusive (automatic, remote): {incomplete}")
 
 
@@ -215,15 +230,25 @@ if __name__ == "__main__":
     def save(status):
         result["status"] = status
         report.write_text(json.dumps(result, indent=2), encoding="utf-8")
-    try:
-        run_cases()
-        result["tests"].extend({"host": True, "automatic": automatic, "remote": remote, "status":"passed"}
-                               for automatic in (True,False) for remote in (True,False))
+    def record(case):
+        result["tests"].append(case)
         save("running")
+    try:
+        host_failure = None
+        try:
+            run_cases(record)
+        except AssertionError as error:
+            host_failure = error
         print("Client lock and trusted reconnect", flush=True)
-        with guests() as (host, client):
-            observe_client(host, client)
-        result["tests"].append({"host":False, "status":"passed"})
+        client_case = {"host":False, "status":"failed"}
+        try:
+            with guests() as (host, client):
+                observe_client(host, client)
+            client_case["status"] = "passed"
+        finally:
+            record(client_case)
+        if host_failure:
+            raise host_failure
     except BaseException:
         save("failed")
         raise

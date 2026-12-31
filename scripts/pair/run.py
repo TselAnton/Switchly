@@ -75,7 +75,7 @@ class Node:
 
     def __call__(self, command="state"):
         self.send((command+"\n").encode())
-        return json.loads(self.read(600 if command=="desktop" else 12))
+        return json.loads(self.read(1100 if command=="desktop" else 12))
 
     def frame(self):
         path = LAB / f"caption{self.node}.ppm"
@@ -348,6 +348,9 @@ def run(vm, setup=False, graphics=False, displays=False, package_dir=None):
                     record("running")
                 require(all(installed(r,data["app_sha256"],data["installer_sha256"],graphics) for r in data["desktop"].values()),
                         "Installed binary, updater or native smoke failed")
+                step("uninstall cancel, retain, reinstall, remove all and reinstall identical build")
+                require(all(r.get("lifecycle") is True for r in data["desktop"].values()),
+                        "Guest uninstall or reinstall failed")
                 step("drag installed window by header and logo but not role button")
                 data["drag"]={}
                 for n,node in ((10,a),(11,b)):

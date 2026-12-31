@@ -1,8 +1,10 @@
 #requires -Version 7.0
 # Local Windows x64 gate. Does not publish, sign or install anything on the host.
-param([string]$Directory, [switch]$PrepareVM)
+param([string]$Directory, [switch]$PrepareVM, [string]$VerifyPublishedDirectory)
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path $PSScriptRoot)
+. "$PSScriptRoot/local-report.ps1"
+$oldVerify = $env:SWITCHLY_VERIFY_DIRECTORY
 $oldPath = $env:PATH
 $oldCargo = $env:CARGO_HOME
 $oldRustup = $env:RUSTUP_HOME
@@ -27,36 +29,52 @@ try {
     if (Test-Path -LiteralPath $Directory) { throw "Use a new output folder: $Directory" }
     $Directory = (New-Item -ItemType Directory -Path $Directory).FullName
     Write-Host "Switchly $version -> $Directory"
-    function Invoke-LocalStep([string]$Program) {
-        & $Program @args
-        if ($LASTEXITCODE) { throw "$Program $args failed ($LASTEXITCODE)" }
-    }
-
-    # check.ps1 runs formatting, clippy, debug/release tests, controller tests and loopback.
-    & ./scripts/check.ps1 -Pair Local
-    Invoke-LocalStep node scripts/ui.spec.cjs
-    Invoke-LocalStep node scripts/design.spec.cjs
-    & ./scripts/pack.ps1 -Directory $Directory -Version $version
-    & ./scripts/icons.ps1 -Directory $Directory
-    & ./scripts/kit.ps1 -Directory $Directory
-    if ($PrepareVM) { Invoke-LocalStep python -B scripts/pair/run.py prepare }
-    Invoke-LocalStep python -B scripts/pair/run.py full --package-dir $Directory
-    Invoke-LocalStep python -B scripts/pair/host_lock.py
-    foreach ($name in 'local','graphics','lock') {
-        $file = "artifacts/pair-$name.json"
-        $result = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
-        if ($result.status -ne 'passed' -or $result.version -ne $version -or !$result.tests.Count) {
-            throw "Invalid report: $file"
+    $report = New-LocalReport $Directory $version
+    function Invoke-PairStage([string]$Name, [scriptblock]$Run) {
+        Invoke-LocalStage "pair-$Name" {
+            $after = [datetime]::UtcNow
+            $source = "artifacts/pair-$Name.json"
+            try { & $Run } catch {
+                if ((Test-Path -LiteralPath $source) -and (Get-Item -LiteralPath $source).LastWriteTimeUtc -ge $after) {
+                    Copy-Item -LiteralPath $source -Destination $Directory
+                }
+                throw
+            }
+            Save-PairResult $Name $source $after
         }
-        if ($name -eq 'graphics') {
-            $hash = (Get-FileHash -LiteralPath (Join-Path $Directory 'Switchly-win-Setup.exe')).Hash
-            if ($result.installer_sha256 -ne $hash) { throw 'Installer changed during tests' }
-        }
-        Copy-Item -LiteralPath $file -Destination $Directory
-        Write-Host "$name passed: $($result.tests.Count)"
     }
+    Invoke-LocalStage 'pipeline-tests' {
+        foreach ($test in (Get-ChildItem -LiteralPath ./scripts -Filter '*.spec.ps1' -File | Sort-Object Name)) {
+            & $test.FullName
+        }
+    }
+    Invoke-PairStage 'local' { & ./scripts/check.ps1 -Pair Local }
+    foreach ($test in (Get-ChildItem -LiteralPath ./scripts -Filter '*.spec.cjs' -File | Sort-Object Name)) {
+        Invoke-LocalStage $test.Name { Invoke-LocalStep node $test.FullName }
+    }
+    Invoke-LocalStage 'package' {
+        & ./scripts/pack.ps1 -Directory $Directory -Version $version
+        & ./scripts/icons.ps1 -Directory $Directory
+        & ./scripts/kit.ps1 -Directory $Directory
+    }
+    if ($PrepareVM) {
+        Invoke-LocalStage 'prepare-vm' { Invoke-LocalStep python -B scripts/pair/run.py prepare }
+    }
+    Invoke-PairStage 'graphics' { Invoke-LocalStep python -B scripts/pair/run.py full --package-dir $Directory }
+    Invoke-PairStage 'lock' { Invoke-LocalStep python -B scripts/pair/host_lock.py }
+    if ($VerifyPublishedDirectory) {
+        Invoke-LocalStage 'published' {
+            $env:SWITCHLY_VERIFY_DIRECTORY = (Resolve-Path -LiteralPath $VerifyPublishedDirectory).Path
+            Invoke-LocalStep cargo test --locked --release -p switchly --test published '--' --ignored
+        }
+    } else {
+        $report.stages.Add([ordered]@{name='published';status='skipped';reason='Requires a published release and its signed directory'})
+    }
+    $report.status = 'passed'
+    Write-LocalReport $report
     Write-Host "Build and tests passed: $Directory"
 } finally {
+    $env:SWITCHLY_VERIFY_DIRECTORY = $oldVerify
     $env:PATH = $oldPath
     $env:CARGO_HOME = $oldCargo
     $env:RUSTUP_HOME = $oldRustup
