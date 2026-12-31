@@ -5,6 +5,23 @@ from host_lock import activity, confirm_lock, guests
 
 
 class HostLockTests(unittest.TestCase):
+    def test_lock_alone_is_insufficient_for_pause(self):
+        from host_lock import assert_paused
+
+        a = dict(locked=True, managed=False, running=True, peers=1, send=False,
+                 receive=False, generation=2)
+        b = dict(peers=1, send=False, receive=False, mirror=2, shift=False, button=False)
+        def once(predicate, timeout):
+            self.assertTrue(predicate())
+        with patch("host_lock.wait_for", once):
+            assert_paused(Mock(return_value=a), Mock(return_value=b), 1)
+            for change in (dict(managed=True), dict(send=True), dict(peers=0), dict(generation=1)):
+                with self.assertRaises(AssertionError):
+                    assert_paused(Mock(return_value=a | change), Mock(return_value=b), 1)
+            for change in (dict(button=True), dict(shift=True), dict(receive=True)):
+                with self.assertRaises(AssertionError):
+                    assert_paused(Mock(return_value=a), Mock(return_value=b | change), 1)
+
     def test_only_dismiss_a_running_secure_saver_once_then_verify_lock(self):
         from host_lock import idle_control
 

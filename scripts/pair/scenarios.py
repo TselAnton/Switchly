@@ -66,6 +66,117 @@ def pair(a, b, report, vm):
                     and y["send"] == x["receive"] == ba)
         wait_for(agreed, 8)
 
+    def pause_cycle():
+        step("host lock pauses routing and both clipboard directions without disconnect")
+        a("mode 0")
+        b("mode 0")
+        check_policy(True, True)
+        before = a()
+        if vm:
+            b("center")
+            a("edge")
+            time.sleep(.25)
+            for _ in range(6):
+                a.event("rel", axis="x", value=6)
+                time.sleep(.08)
+            wait_for(lambda: b()["x"] < 350, 5)
+            a.event("key", key={"type":"qcode","data":"shift"}, down=True)
+            a.event("btn", button="left", down=True)
+            wait_for(lambda: b()["shift"] and b()["button"], 4)
+        a("pause_session")
+        check_policy(False, False)
+        paused = a("pause_session")
+        require(not paused["managed"] and paused["selected"] and paused["running"]
+                and paused["connection"] == before["connection"], "Lock changed role or connection")
+        require(paused["generation"] > before["generation"], "Old clipboard generation")
+        if vm:
+            wait_for(lambda: not b()["shift"] and not b()["button"], 4)
+            a.event("btn", button="left", down=False)
+            a.event("key", key={"type":"qcode","data":"shift"}, down=False)
+            a("text 90")
+            b("text 91")
+            a("edge")
+            a.event("rel", axis="x", value=10)
+            a.event("key", key={"type":"qcode","data":"f8"}, down=True)
+            try:
+                wait_for(lambda: a()["f8"], 3)
+                require(not b()["f8"], "Client still receiving input")
+            finally:
+                a.event("key", key={"type":"qcode","data":"f8"}, down=False)
+            a("center")
+            time.sleep(.6)
+            require(a()["content"] == 90 and b()["content"] == 91, "Clipboard leaked on lock")
+        step("resume locally with saved preset and new clipboard changes only")
+        if not vm:
+            a("desktop_unavailable")
+            a("resume_session")
+            require(not a()["managed"] and linked(), "Unavailable desktop dropped the session")
+            check_policy(False, False)
+            a("desktop_ready")
+        a("resume_session")
+        check_policy(True, True)
+        resumed = a()
+        require(resumed["selected"] and resumed["managed"] and
+                resumed["connection"] == before["connection"] and
+                resumed["generation"] != paused["generation"], "Resume lost preset or connection")
+        if vm:
+            time.sleep(.6)
+            require(a()["content"] == 90 and b()["content"] == 91, "Stale clipboard replayed")
+            a.event("key", key={"type":"qcode","data":"f8"}, down=True)
+            try:
+                wait_for(lambda: a()["f8"], 3)
+                require(not b()["f8"], "Automatic remote return")
+            finally:
+                a.event("key", key={"type":"qcode","data":"f8"}, down=False)
+            a("text 92")
+            wait_for(lambda: b()["content"] == 92)
+            b("text 93")
+            wait_for(lambda: a()["content"] == 93)
+            b("center")
+            a("edge")
+            time.sleep(.25)
+            for _ in range(6):
+                a.event("rel", axis="x", value=6)
+                time.sleep(.08)
+            wait_for(lambda: b()["x"] < 350, 5)
+        step("trusted reconnect during pause cannot resume clipboard or input")
+        a("pause_session")
+        check_policy(False, False)
+        if vm:
+            a.qmp("set_link", {"name":"nic", "up":False})
+            try:
+                wait_for(split, 15)
+            finally:
+                a.qmp("set_link", {"name":"nic", "up":True})
+        else:
+            b("stop")
+            wait_for(split)
+            b("start")
+        reconnect()
+        check_policy(False, False)
+        require(not a()["managed"] and a()["selected"]
+                and a()["connection"] != before["connection"], "Reconnected into active mode")
+        a("resume_session")
+        check_policy(True, True)
+        require(a()["managed"] and a()["selected"], "Resume after reconnect failed")
+        step("revoked trust stays revoked through host unlock")
+        a("pause_session")
+        check_policy(False, False)
+        a("revoke")
+        wait_for(split)
+        requests()
+        require(a()["trusted"] == 0 and not a()["managed"], "Trust survived revocation")
+        a("resume_session")
+        require(split() and a()["trusted"] == 0 and not a()["send"] and not a()["receive"],
+                "Revoked peer rejoined")
+        a("no")
+        wait_for(lambda: not a()["code"] and not b()["code"])
+        a("stop")
+        a("start")
+        accept()
+        a("layout")
+        check_policy(True, True)
+
     step("clean profiles, invalid target and no role")
     for p in (a,b):
         p("empty")
@@ -182,6 +293,7 @@ def pair(a, b, report, vm):
         wait_for(lambda: split() and not a()["managed"] and not a()["running"])
         a("start")
         reconnect()
+    pause_cycle()
     step("exclude peer from active layout")
     a("clear")
     check_policy(False, False)

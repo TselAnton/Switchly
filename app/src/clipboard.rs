@@ -52,11 +52,17 @@ impl Channel {
         Ok(())
     }
     pub fn state(&self) -> (u64, Direction) {
-        let (a, b, _) = *self.0.lock().unwrap();
+        Self::snapshot(*self.0.lock().unwrap())
+    }
+    fn snapshot((a, b, _): (Permission, Permission, u32)) -> (u64, Direction) {
         (
             (a.revision as u64) << 32 | b.revision as u64,
             effective(a.mode, b.mode, a.active && b.active),
         )
+    }
+    fn can_receive(&self, expected: u64) -> bool {
+        let (generation, d) = self.state();
+        generation == expected && d.receive
     }
 }
 struct Content {
@@ -96,9 +102,14 @@ fn get(seq: u32) -> Option<Content> {
     (seq == sequence() && valid(data.w, data.h, &data.body)).then_some(data)
 }
 fn put(content: Content, channel: Channel, expected: u64, conn: Connection) -> Result<()> {
+    if !channel.can_receive(expected) {
+        return Ok(());
+    }
     let mut written = WRITTEN.lock().unwrap();
     let mut cb = Clipboard::new()?;
-    let (generation, d) = channel.state();
+    // Serialize the final check and write with revocation, after opening the clipboard.
+    let grant = channel.0.lock().unwrap();
+    let (generation, d) = Channel::snapshot(*grant);
     if generation != expected || !d.receive || conn.close_reason().is_some() {
         return Ok(());
     }
@@ -112,6 +123,7 @@ fn put(content: Content, channel: Channel, expected: u64, conn: Connection) -> R
         })?
     }
     *written = sequence();
+    drop(grant);
     Ok(())
 }
 async fn transfer(
@@ -221,6 +233,42 @@ pub async fn run(conn: &Connection, channel: &Channel) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pause_invalidates_transfers_and_sets_a_new_baseline_for_both_peers() {
+        let host = Channel::default();
+        let client = Channel::default();
+        let sync = |source: &Channel, target: &Channel, active| {
+            let Some(Packet::Policy {
+                mode,
+                active,
+                revision,
+            }) = source.set(0, active)
+            else {
+                panic!()
+            };
+            target.receive(mode, active, revision).unwrap();
+        };
+        sync(&host, &client, true);
+        sync(&client, &host, true);
+        let before = host.state().0;
+        sync(&host, &client, false);
+        assert!(host.set(0, false).is_none());
+        for channel in [&host, &client] {
+            assert_eq!(channel.state().1, Direction::default());
+        }
+        sync(&host, &client, true);
+        assert!(!host.can_receive(before));
+        assert!(!client.can_receive(before.rotate_left(32)));
+        for channel in [&host, &client] {
+            let generation = channel.state().0;
+            assert!(channel.can_receive(generation));
+            let mut watch = Watch::default();
+            watch.begin(generation, 10);
+            assert!(!watch.changed(generation, 10));
+            assert!(watch.changed(generation, 11));
+        }
+    }
+
     #[test]
     fn grants_require_current_revisions() {
         let c = Channel::default();

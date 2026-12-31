@@ -4,6 +4,7 @@ pub mod clipboard;
 pub mod diagnostics;
 pub mod discovery;
 pub mod hooks;
+pub mod host_session;
 pub mod inject;
 pub mod monitors;
 pub mod pair;

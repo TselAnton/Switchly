@@ -5,7 +5,7 @@ mod session;
 mod session_tests {
     #[test]
     fn require_known_session_level_and_flag() {
-        use super::session::locked;
+        use switchly::host_session::locked;
         assert_eq!(locked(1, 0), Some(true));
         assert_eq!(locked(1, 1), Some(false));
         assert_eq!(locked(1, -1), None);
@@ -16,7 +16,13 @@ mod session_tests {
 use anyhow::{Result, ensure};
 use arboard::{Clipboard, ImageData};
 use std::{fs::OpenOptions, io::BufReader, os::windows::fs::OpenOptionsExt, path::Path};
-use switchly::service;
+#[allow(dead_code)]
+#[path = "service_fixture.rs"]
+mod service;
+use switchly::{
+    book, clipboard, diagnostics, discovery, hooks, host_session, monitors, pair, security, store,
+    transport,
+};
 use windows_sys::Win32::{
     Foundation::POINT,
     System::DataExchange::GetClipboardSequenceNumber,

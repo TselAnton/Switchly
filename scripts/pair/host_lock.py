@@ -66,8 +66,7 @@ def activity(host, target, seconds):
         source = host("session")
         if is_locked(source):
             return None
-        point = source if host is target else target("session")
-        require(not is_locked(point), "Target locked unexpectedly")
+        point = source if host is target else target()
         require(type(point.get("y")) is int, "No valid cursor position")
         return point["y"]
 
@@ -94,6 +93,16 @@ def activity(host, target, seconds):
     return locked(host)
 
 
+def assert_paused(host, client, before):
+    def paused():
+        a, b = host("session"), client()
+        return (is_locked(a) and not a["managed"] and a["running"]
+                and all(s["peers"] == 1 and not s["send"] and not s["receive"] for s in (a, b))
+                and a["generation"] == b["mirror"] and a["generation"] > before
+                and not b["shift"] and not b["button"])
+    wait_for(paused, 6)
+
+
 def observe(host, client, remote, automatic):
     host("host")
     client("client")
@@ -103,12 +112,14 @@ def observe(host, client, remote, automatic):
     host("yes")
     wait_for(lambda: all(node()["screens"] for node in (host, client)))
     for node in (host, client):
-        node("mode 3")
+        node("mode 0")
         node("center")
     host("layout")
     wait_for(lambda: host()["managed"] and all(
-        not s["send"] and not s["receive"] for s in (host(), client())))
-    require(not locked(host) and not locked(client), "Expected two unlocked guests")
+        s["send"] and s["receive"] for s in (host(), client())))
+    before = host()["generation"]
+    connection = host()["connection"]
+    require(not locked(host), "Expected unlocked host")
     if remote:
         host("edge")
         time.sleep(.25)
@@ -132,11 +143,27 @@ def observe(host, client, remote, automatic):
                       status.get("timer"), status.get("saver_running"), status.get("idle_seconds"))
                 raise
     else:
+        if remote:
+            host.event("key", key={"type": "qcode", "data": "shift"}, down=True)
+            host.event("btn", button="left", down=True)
+            wait_for(lambda: client()["shift"] and client()["button"], 4)
         host("manual_lock")
         confirm_lock(host)
-    require(locked(host) and not locked(client), "Expected only the host to lock")
-    print("Host lock confirmed. Both peers present:",
-          all(node("session")["peers"] == 1 for node in (host, client)), flush=True)
+    assert_paused(host, client, before)
+    require(host()["selected"] and host()["connection"] == connection, "Lock lost session or preset")
+    if remote and not automatic:
+        host.qmp("set_link", {"name":"nic", "up":False})
+        try:
+            wait_for(lambda: not host()["peers"] and not client()["peers"], 15)
+        finally:
+            host.qmp("set_link", {"name":"nic", "up":True})
+        wait_for(lambda: host()["peers"] and client()["peers"] and host()["screens"], 45)
+        assert_paused(host, client, 0)
+        require(host()["connection"] != connection and host()["selected"],
+                "No new trusted connection while locked")
+        print("Reconnected while Windows remained locked", flush=True)
+    require(not locked(client), "Client locked unexpectedly")
+    print("Host locked, input released, clipboard paused and peers present", flush=True)
 
 
 def run_cases():

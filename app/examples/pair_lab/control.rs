@@ -22,6 +22,8 @@ pub fn run(input: impl BufRead + Send + 'static, mut output: impl Write, node: &
     let (resume, gate) = mpsc::sync_channel(1);
     let mut extra: Option<Service> = None;
     let mut events = [false; 4];
+    let mut last_connection: Option<quinn::Connection> = None;
+    let mut connections = 0u64;
     writeln!(output, "SWNODE {node}")?;
     output.flush()?;
     thread::spawn(move || {
@@ -139,6 +141,7 @@ pub fn run(input: impl BufRead + Send + 'static, mut output: impl Write, node: &
                 ..s.settings.clone()
             })?,
             "sleep" | "wake" => s.power(cmd == "sleep"),
+            "pause_session" | "resume_session" => s.test_lock(cmd == "pause_session"),
             "clear" => book = Book::default(),
             "reload" => {
                 service.stop();
@@ -200,6 +203,14 @@ pub fn run(input: impl BufRead + Send + 'static, mut output: impl Write, node: &
                 *flag |= row.message.contains(text);
             }
         }
+        // Compare only live handles. Never expose Quinn's process-local identifier.
+        let connection = s.test_connection();
+        if connection.map(quinn::Connection::stable_id)
+            != last_connection.as_ref().map(quinn::Connection::stable_id)
+        {
+            last_connection = connection.cloned();
+            connections += u64::from(connection.is_some());
+        }
         let mut state = json!({
             "lost":events[0],"restored":events[1],"returned":events[2],"left":events[3],
             "extra_code":extra.as_ref().and_then(|s|s.requests.front()).map(|r|fingerprint(r.code.as_bytes())),
@@ -209,6 +220,8 @@ pub fn run(input: impl BufRead + Send + 'static, mut output: impl Write, node: &
             "trusted":s.trust.peers.len(), "pinned":s.settings.pin.is_some(),
             "running":s.state.role.is_some(), "hosts":s.hosts.len(),
             "managed":s.state.route==switchly_rules::Route::Managed,
+            "selected":s.state.selected.as_deref()==Some("lab"),
+            "connection":connections,
             "peers":s.peers.len(),"screens":peer.map_or(0, |p|p.screens.len()),
             "generation":generation, "mirror":generation.rotate_left(32),
             "send":d.send,"receive":d.receive

@@ -4,10 +4,7 @@ use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, Ordering};
 use windows_sys::{
     Win32::{
-        System::{
-            Registry::*, RemoteDesktop::*, Shutdown::LockWorkStation,
-            SystemInformation::GetTickCount,
-        },
+        System::{Registry::*, Shutdown::LockWorkStation, SystemInformation::GetTickCount},
         UI::{
             Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO},
             WindowsAndMessaging::*,
@@ -26,39 +23,7 @@ pub fn observing() -> bool {
     OBSERVE.load(Ordering::Relaxed)
 }
 
-pub fn locked(level: u32, flag: i32) -> Option<bool> {
-    match (level, flag as u32) {
-        (1, WTS_SESSIONSTATE_LOCK) => Some(true),
-        (1, WTS_SESSIONSTATE_UNLOCK) => Some(false),
-        _ => None,
-    }
-}
-
-pub fn current() -> Option<bool> {
-    let mut data = null_mut();
-    let mut size = 0;
-    unsafe {
-        if WTSQuerySessionInformationW(
-            null_mut(),
-            WTS_CURRENT_SESSION,
-            WTSSessionInfoEx,
-            &mut data,
-            &mut size,
-        ) == 0
-            || data.is_null()
-        {
-            return None;
-        }
-        let status = if size as usize >= size_of::<WTSINFOEXW>() {
-            let info = &*data.cast::<WTSINFOEXW>();
-            locked(info.Level, info.Data.WTSInfoExLevel1.SessionFlags)
-        } else {
-            None
-        };
-        WTSFreeMemory(data.cast());
-        status
-    }
-}
+pub use switchly::host_session::current;
 
 pub fn manual() -> Result<()> {
     ensure!(observing() && current() == Some(false));
