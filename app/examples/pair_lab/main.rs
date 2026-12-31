@@ -1,12 +1,31 @@
 //! Guest only. No test interface is linked into Switchly.exe.
-mod config;
+use switchly::monitors as config;
 mod control;
 mod game;
 mod picker;
+mod session;
+#[cfg(test)]
+mod session_tests {
+    #[test]
+    fn require_known_session_level_and_flag() {
+        use switchly::host_session::locked;
+        assert_eq!(locked(1, 0), Some(true));
+        assert_eq!(locked(1, 1), Some(false));
+        assert_eq!(locked(1, -1), None);
+        assert_eq!(locked(1, 2), None);
+        assert_eq!(locked(2, 0), None);
+    }
+}
 use anyhow::{Result, ensure};
 use arboard::{Clipboard, ImageData};
 use std::{fs::OpenOptions, io::BufReader, os::windows::fs::OpenOptionsExt, path::Path};
-use switchly::service;
+#[allow(dead_code)]
+#[path = "service_fixture.rs"]
+mod service;
+use switchly::{
+    book, clipboard, diagnostics, discovery, display_control, hooks, host_session, monitors, pair,
+    security, store, transport,
+};
 use windows_sys::Win32::{
     Foundation::POINT,
     System::DataExchange::GetClipboardSequenceNumber,
@@ -108,6 +127,25 @@ fn desktop() -> Result<serde_json::Value> {
             result["restored"] = result["mesa_webview"]["restored"].clone();
         }
     }
+    if result["restored"] == true {
+        // Only the disposable guest runs this trusted fixture against its own new installation.
+        let script = include_str!("../../../scripts/installation-test.ps1");
+        let mut test = Command::new("powershell.exe");
+        test.args(["-NoLogo", "-NonInteractive", "-NoProfile", "-Command"])
+            .arg(format!("& {{\n{script}\n}} -Guest"))
+            .env("SW_TEST_SETUP", &setup)
+            .env("SW_TEST_HASH", result["hash"].as_str().unwrap())
+            .env(
+                "SW_TEST_MESA",
+                if result["clean"] == false {
+                    "yes"
+                } else {
+                    "no"
+                },
+            );
+        let outcome = run_bounded(&mut test, Duration::from_secs(420))?;
+        result["lifecycle"] = outcome.is_some_and(|status| status.success()).into();
+    }
     Ok(result)
 }
 static WINDOW_PID: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
@@ -188,8 +226,14 @@ fn input_probe(anchor: bool) {
         }
     }
 }
+fn lab_driver() -> std::io::Result<display_control::Worker> {
+    display_control::Worker::native()
+}
 fn fixture(cmd: &str, param: &str) -> Result<()> {
     match cmd {
+        "session" => session::start(),
+        "manual_lock" => session::manual()?,
+        "idle_lock" => session::idle()?,
         "game" => game::start(param)?,
         "menu" => game::stop()?,
         "reset_click" => CLICKED.store(false, std::sync::atomic::Ordering::Relaxed),
@@ -273,6 +317,18 @@ fn observe(state: &mut serde_json::Value) {
     if let Some(status) = CCD.get() {
         state["ccd"] = (*status).into();
     }
+    if session::observing() {
+        state["locked"] = session::current().into();
+        if state["locked"] == false {
+            session::timer(state);
+        }
+        let mut point = POINT::default();
+        if state["locked"] == false && unsafe { GetCursorPos(&mut point) } != 0 {
+            state["x"] = point.x.into();
+            state["y"] = point.y.into();
+        }
+        return;
+    }
     if let Some(desktop) = DESKTOP.get() {
         state["desktop"] = desktop.clone();
     }
@@ -318,6 +374,9 @@ fn observe(state: &mut serde_json::Value) {
     }
 }
 fn main() -> Result<()> {
+    if std::env::args().nth(1).as_deref() == Some(config::owner::FLAG) {
+        return config::owner::run();
+    }
     ensure!(std::env::args().nth(1).as_deref() == Some("--guest"));
     let name = std::env::var("COMPUTERNAME")?;
     ensure!(matches!(name.as_str(), "SWPAIR10" | "SWPAIR11") && Path::new(r"C:\pair.cmd").exists());

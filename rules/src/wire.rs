@@ -28,6 +28,9 @@ impl Order {
         self.position = frame.target.clone();
         true
     }
+    pub fn clear_position(&mut self) {
+        self.position = None;
+    }
     pub fn position(&self) -> Option<&(String, Point)> {
         self.position.as_ref()
     }
@@ -48,7 +51,8 @@ pub enum Packet {
     Select(Selection),
     DisplayResult(DisplayResult),
     Screens(Catalog),
-    Input(Frame),
+    // Client activation revision captured when this route was created.
+    Input(u32, Frame),
     Ping,
     Policy {
         mode: u8,

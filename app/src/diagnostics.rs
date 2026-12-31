@@ -158,6 +158,9 @@ impl Diagnostics {
     pub fn recorder(&self) -> Recorder {
         self.writer.clone()
     }
+    pub fn display_warning(&self, message: &str) {
+        self.writer.record(message.to_owned(), true, true);
+    }
     pub fn drain(&self) -> Vec<Row> {
         self.rx.try_iter().collect()
     }

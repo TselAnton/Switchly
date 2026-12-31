@@ -3,10 +3,23 @@
 #[path = "../pair_lab/control.rs"]
 mod control;
 #[allow(dead_code)]
-#[path = "../../src/service.rs"]
+#[path = "../pair_lab/service_fixture.rs"]
 mod service;
 use anyhow::{Result, ensure};
-use switchly::{book, diagnostics, pair, security, store};
+use switchly::{book, diagnostics, display_control, pair, security, store};
+
+mod host_session {
+    pub fn current() -> Option<bool> {
+        Some(false)
+    }
+    pub struct Watch;
+    impl Watch {
+        pub fn start(mut notify: impl FnMut(bool)) -> Self {
+            notify(false);
+            Self
+        }
+    }
+}
 
 mod clipboard {
     pub use switchly::clipboard::Channel;
@@ -17,7 +30,7 @@ mod clipboard {
 mod monitors {
     use switchly_rules::display::{Display, Rect};
     pub fn enumerate() -> Vec<Display> {
-        vec![Display {
+        let primary = Display {
             id: "synthetic".into(),
             number: 1,
             dpi: 96,
@@ -28,7 +41,12 @@ mod monitors {
                 w: 1280,
                 h: 720,
             },
-        }]
+        };
+        let mut other = primary.clone();
+        other.id = "second".into();
+        other.number = 2;
+        other.rect.x = 1280;
+        vec![primary, other]
     }
     pub fn identify(_: Vec<(String, String)>) {}
 }
@@ -41,10 +59,12 @@ mod hooks {
         wire::Frame,
     };
     type Links = std::collections::BTreeMap<String, Link>;
+    pub static UNAVAILABLE: std::sync::atomic::AtomicBool =
+        std::sync::atomic::AtomicBool::new(false);
     pub struct Capture;
     impl Capture {
-        pub fn start(_: Vec<Tile>, _: Links, _: u64, _: Recorder) -> Result<Self> {
-            Ok(Self)
+        pub fn start(_: Vec<Tile>, _: Links, _: u64, _: Recorder) -> Result<Option<Self>> {
+            Ok((!UNAVAILABLE.load(std::sync::atomic::Ordering::Relaxed)).then_some(Self))
         }
         pub fn update(&self, _: Vec<Tile>, _: Links) -> Result<()> {
             Ok(())
@@ -122,8 +142,41 @@ mod discovery {
         }
     }
 }
-fn fixture(_: &str, _: &str) -> Result<()> {
-    anyhow::bail!("guest-only command")
+fn lab_driver() -> std::io::Result<display_control::Worker> {
+    let mut selection = Vec::new();
+    display_control::Worker::start(move |ids| {
+        let mut failure = None;
+        if let Some(ids) = ids {
+            if !ids.is_empty() && REJECT.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                failure = Some(switchly_rules::wire::DisplayFailure::Rejected);
+            } else {
+                selection = ids.to_vec();
+            }
+        }
+        let (mut active, excluded): (Vec<_>, _) = monitors::enumerate()
+            .into_iter()
+            .partition(|d| selection.is_empty() || selection.contains(&d.id));
+        if active.len() == 1 {
+            active[0].rect.x = 0;
+        }
+        (switchly_rules::wire::Catalog { active, excluded }, failure)
+    })
+}
+static REJECT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+fn fixture(cmd: &str, _: &str) -> Result<()> {
+    if cmd == "reject_once" {
+        REJECT.store(true, std::sync::atomic::Ordering::SeqCst);
+        return Ok(());
+    }
+    ensure!(
+        matches!(cmd, "desktop_ready" | "desktop_unavailable"),
+        "guest-only command"
+    );
+    hooks::UNAVAILABLE.store(
+        cmd == "desktop_unavailable",
+        std::sync::atomic::Ordering::Relaxed,
+    );
+    Ok(())
 }
 fn observe(_: &mut serde_json::Value) {}
 fn main() -> Result<()> {

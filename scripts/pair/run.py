@@ -75,7 +75,7 @@ class Node:
 
     def __call__(self, command="state"):
         self.send((command+"\n").encode())
-        return json.loads(self.read(600 if command=="desktop" else 12))
+        return json.loads(self.read(1100 if command=="desktop" else 12))
 
     def frame(self):
         path = LAB / f"caption{self.node}.ppm"
@@ -117,6 +117,7 @@ class Node:
                 key(False, "shift")
                 wait_for(lambda: not self()["peers"] and not self()["shift"] and not self()["f8"], 8)
                 wait_for(lambda: self()["shown"] and other()["shown"], 5)
+                wait_for(lambda: self()["restore_ms"] is not None, 5)
                 key(True)
                 try:
                     wait_for(lambda: self()["f8"] and not other()["f8"], 4)
@@ -196,7 +197,7 @@ def ports():
 
 
 @contextmanager
-def machine(n, pair_ports, install=False):
+def machine(n, pair_ports, install=False, *, capture_failure=True):
     check_space()
     log = LAB / f"qemu{n}.log"
     with ExitStack() as stack:
@@ -239,7 +240,7 @@ def machine(n, pair_ports, install=False):
         try:
             yield p, qmp, conn.sendall, serial
         except Exception:
-            if p.poll() is None:
+            if capture_failure and p.poll() is None:
                 try:
                     qmp("screendump", {"filename":f"failure{n}.ppm"})
                 except Exception:
@@ -348,6 +349,9 @@ def run(vm, setup=False, graphics=False, displays=False, package_dir=None):
                     record("running")
                 require(all(installed(r,data["app_sha256"],data["installer_sha256"],graphics) for r in data["desktop"].values()),
                         "Installed binary, updater or native smoke failed")
+                step("uninstall cancel, retain, reinstall, remove all and reinstall identical build")
+                require(all(r.get("lifecycle") is True for r in data["desktop"].values()),
+                        "Guest uninstall or reinstall failed")
                 step("drag installed window by header and logo but not role button")
                 data["drag"]={}
                 for n,node in ((10,a),(11,b)):

@@ -120,22 +120,28 @@ async fn invalid_framing_and_version_do_not_poison_reconnect() -> anyhow::Result
         server.accept().await.unwrap().await
     });
     let (a, b) = (a?, b?);
-    let (mut tx, _rx) = a.open_bi().await?;
-    write(&mut tx, &(1, c.prove(&binding(&a)?, false, "Client")?)).await?;
-    let side = Side {
-        me: &h,
-        name: "Host",
-        expected: None,
-        trusted: &|_| true,
-    };
-    let err = authenticate_for(std::time::Duration::from_secs(1), &b, side, |_, _| async {
-        true
-    })
-    .await
-    .err()
-    .unwrap();
-    assert!(err.to_string().contains("версия"), "{err}");
-    assert!(err.to_string().contains("Обновите"), "{err}");
+    for version in [1, 2] {
+        let (mut tx, _rx) = a.open_bi().await?;
+        write(
+            &mut tx,
+            &(version, c.prove(&binding(&a)?, false, "Client")?),
+        )
+        .await?;
+        let side = Side {
+            me: &h,
+            name: "Host",
+            expected: None,
+            trusted: &|_| true,
+        };
+        let err = authenticate_for(std::time::Duration::from_secs(1), &b, side, |_, _| async {
+            true
+        })
+        .await
+        .err()
+        .unwrap();
+        assert!(err.to_string().contains("версия"), "{err}");
+        assert!(err.to_string().contains("Обновите"), "{err}");
+    }
     for n in [65536u32, 65537, 5] {
         let mut s = a.open_uni().await?;
         s.write_all(&n.to_be_bytes()).await?;

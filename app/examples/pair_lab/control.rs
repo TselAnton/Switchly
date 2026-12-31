@@ -14,14 +14,24 @@ use switchly::{
 };
 use switchly_rules::display::Tile;
 
+fn node_service(store: Store) -> Result<Service> {
+    let mut s = Service::new(store)?;
+    s.enable_displays(crate::lab_driver()?);
+    Ok(s)
+}
 pub fn run(input: impl BufRead + Send + 'static, mut output: impl Write, node: &str) -> Result<()> {
     let store = Store::open("data".into(), "private".into())?;
-    let mut service = Service::new(store.clone())?;
+    let mut service = node_service(store.clone())?;
     let mut book = Book::default();
     let (tx, rx) = mpsc::sync_channel(1);
     let (resume, gate) = mpsc::sync_channel(1);
     let mut extra: Option<Service> = None;
     let mut events = [false; 4];
+    let mut last_connection: Option<quinn::Connection> = None;
+    let mut connections = 0u64;
+    let mut loss = None;
+    let mut input_ms = None;
+    let mut restore_ms = None;
     writeln!(output, "SWNODE {node}")?;
     output.flush()?;
     thread::spawn(move || {
@@ -36,7 +46,25 @@ pub fn run(input: impl BufRead + Send + 'static, mut output: impl Write, node: &
             client.poll();
             client.apply(&Book::default())?;
         }
+        let before_poll = std::time::Instant::now();
+        let was_pending = service.restoring();
         service.poll();
+        if !was_pending && service.restoring() {
+            loss = Some(before_poll);
+            input_ms = None;
+            restore_ms = None;
+        }
+        if let Some(start) = loss {
+            if service.state.route == switchly_rules::Route::Windows {
+                input_ms.get_or_insert_with(|| start.elapsed().as_millis());
+            }
+            if !service.restoring() {
+                if service.peers.is_empty() {
+                    restore_ms = Some(start.elapsed().as_millis());
+                }
+                loss = None;
+            }
+        }
         service.apply(&book)?;
         let line = match rx.recv_timeout(Duration::from_millis(16)) {
             Ok(line) => line,
@@ -139,20 +167,42 @@ pub fn run(input: impl BufRead + Send + 'static, mut output: impl Write, node: &
                 ..s.settings.clone()
             })?,
             "sleep" | "wake" => s.power(cmd == "sleep"),
+            "cycle_session" => {
+                s.test_lock(true);
+                s.test_lock(false);
+            }
+            "pause_session" | "resume_session" => s.test_lock(cmd == "pause_session"),
             "clear" => book = Book::default(),
             "reload" => {
                 service.stop();
                 book = Book::default();
-                service = Service::new(store.clone())?;
+                service = node_service(store.clone())?;
             }
             "layout" | "identify" => {
-                let id = remote()?;
-                let a = s.local.first().context("local screen")?;
-                let b = s.peers[&id].screens.first().context("remote screen")?;
+                let id = s
+                    .peers
+                    .iter()
+                    .find(|(_, p)| p.name != "Secondary")
+                    .map(|(id, _)| id.clone())
+                    .context("main peer")?;
+                let local = s.available();
+                let pick = |d: &&switchly_rules::display::Display| {
+                    if param == "second" {
+                        u32::MAX - d.number
+                    } else {
+                        d.number
+                    }
+                };
+                let a = local.iter().min_by_key(pick).context("local screen")?;
+                let b = s.peers[&id]
+                    .available
+                    .iter()
+                    .min_by_key(pick)
+                    .context("remote screen")?;
                 if cmd == "identify" {
                     s.identify(vec![(id, b.id.clone(), "B1".to_owned())])?;
                 } else {
-                    let tiles = vec![
+                    let mut tiles = vec![
                         Tile {
                             peer: "local".into(),
                             id: a.id.clone(),
@@ -174,6 +224,24 @@ pub fn run(input: impl BufRead + Send + 'static, mut output: impl Write, node: &
                             native: b.rect,
                         },
                     ];
+                    if param == "both" {
+                        let (id, peer) = s
+                            .peers
+                            .iter()
+                            .find(|(_, p)| p.name == "Secondary")
+                            .context("second peer")?;
+                        let other = peer.available.first().context("secondary screen")?;
+                        tiles.push(Tile {
+                            peer: id.clone(),
+                            id: other.id.clone(),
+                            native: other.rect,
+                            area: switchly_rules::display::Rect {
+                                x: a.rect.x - other.rect.w,
+                                y: a.rect.y,
+                                ..other.rect
+                            },
+                        });
+                    }
                     book = Book {
                         active: Some("lab".into()),
                         presets: vec![Preset {
@@ -204,15 +272,33 @@ pub fn run(input: impl BufRead + Send + 'static, mut output: impl Write, node: &
                 *flag |= row.message.contains(text);
             }
         }
+        // Compare only live handles. Never expose Quinn's process-local identifier.
+        let connection = s.test_connection();
+        if connection.map(quinn::Connection::stable_id)
+            != last_connection.as_ref().map(quinn::Connection::stable_id)
+        {
+            last_connection = connection.cloned();
+            connections += u64::from(connection.is_some());
+        }
         let mut state = json!({
             "lost":events[0],"restored":events[1],"returned":events[2],"left":events[3],
             "extra_code":extra.as_ref().and_then(|s|s.requests.front()).map(|r|fingerprint(r.code.as_bytes())),
             "extra_linked":extra.as_ref().is_some_and(|s|s.peers.len()==1),
             "renamed":s.settings.target=="Дом",
+            "input_ms":input_ms, "restore_ms":restore_ms,
+            "pending_restore":s.restoring(),
+            "extra_screens":s.peers.values().any(|p| p.name=="Secondary" && !p.available.is_empty()),
+            "extra_refused":s.peers.values().any(|p| p.name=="Secondary" && p.display_result.as_ref().is_some_and(|r|r.failure.is_some())),
+            "main_ok":s.peers.values().any(|p| p.name!="Secondary" && p.display_result.as_ref().is_some_and(|r|r.failure.is_none())),
             "code":s.requests.front().map(|r|fingerprint(r.code.as_bytes())),
             "trusted":s.trust.peers.len(), "pinned":s.settings.pin.is_some(),
             "running":s.state.role.is_some(), "hosts":s.hosts.len(),
+            "local_active":s.local.len(),"available":s.available().len(),
+            "primary":s.local.iter().find(|d| d.rect.x==0 && d.rect.y==0).map(|d| d.number),
+            "display_ok":peer.and_then(|p|p.display_result.as_ref()).map(|r|r.failure.is_none()),
             "managed":s.state.route==switchly_rules::Route::Managed,
+            "selected":s.state.selected.as_deref()==Some("lab"),
+            "connection":connections,
             "peers":s.peers.len(),"screens":peer.map_or(0, |p|p.screens.len()),
             "generation":generation, "mirror":generation.rotate_left(32),
             "send":d.send,"receive":d.receive

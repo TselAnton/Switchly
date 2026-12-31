@@ -9,6 +9,15 @@ from lab import vm_args, answer, check_image, network, budget
 from scenarios import permissions, wait_for, verify_codes
 
 
+class LossTiming(unittest.TestCase):
+    def test_missing_late_or_unordered_is_not_a_pass(self):
+        from scenarios import verify_loss_timing
+        verify_loss_timing(dict(input_ms=0, restore_ms=500))
+        for route, restore in [(None, 300), (0, None), (1, 501), (350, 300), (300, 300), (False, 300)]:
+            with self.assertRaises(AssertionError):
+                verify_loss_timing(dict(input_ms=route, restore_ms=restore))
+
+
 class LabTests(unittest.TestCase):
     def test_full_gate_checks_modes_before_installing_the_candidate(self):
         import run

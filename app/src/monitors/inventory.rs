@@ -54,7 +54,10 @@ pub struct Inventory {
 }
 
 impl Inventory {
-    fn matches(&self, screens: &[super::Display]) -> bool {
+    pub(super) fn same_targets(&self, other: &Self) -> bool {
+        self.available == other.available
+    }
+    pub(super) fn matches(&self, screens: &[super::Display]) -> bool {
         let mut seen = BTreeSet::new();
         screens.len() == self.active.len()
             && screens.iter().all(|screen| {
@@ -219,10 +222,18 @@ pub fn inventory() -> Result<Inventory> {
         }
         let mut snapshot = Inventory::index(rows)?;
         // A hot-plug or a different interface name must never produce a partial selection.
-        ensure!(
-            snapshot.matches(&super::enumerate()),
-            "CCD and GDI disagree"
-        );
+        let screens = super::enumerate();
+        // A rotated source may already be reported in desktop orientation.
+        // Reconcile only a pure width/height exchange on the same target.
+        for screen in &screens {
+            if let Some(a) = snapshot.active.get_mut(&screen.id)
+                && matches!(a.rotation, 1 | 3)
+                && (a.rect.w, a.rect.h) == (screen.rect.h, screen.rect.w)
+            {
+                std::mem::swap(&mut a.rect.w, &mut a.rect.h);
+            }
+        }
+        ensure!(snapshot.matches(&screens), "CCD and GDI disagree");
         snapshot.paths = paths;
         snapshot.modes = modes;
         return Ok(snapshot);
