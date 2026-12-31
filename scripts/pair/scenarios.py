@@ -53,6 +53,42 @@ def picker_baseline(host):
     expect("pick_ok", "accepted")
 
 
+def game_capture(host, client, mode):
+    """Turn against the seam while the foreground window owns the mouse."""
+    host("center")
+    host("game " + mode)
+    try:
+        wait_for(lambda: host()["game"]["active"], 5)
+        wait_for(lambda: host()["shown"] == (mode == "clip"), 5)
+        initial = client()
+        require(not initial["shown"], "Client already active before game")
+        for _ in range(6):
+            host.event("rel", axis="x", value=6)
+            time.sleep(.08)
+        key = {"type": "qcode", "data": "f8"}
+        host.event("key", key=key, down=True)
+        host.event("btn", button="left", down=True)
+        try:
+            wait_for(lambda: (host()["button"] or client()["button"]), 4)
+            local, remote = host(), client()
+            require(not any(remote[k] for k in ("shown", "button", "f8"))
+                    and all(remote[k] == initial[k] for k in ("x", "y")),
+                    f"Game leaked to client (raw turn={local['game']['turn']}, "
+                    f"remote button={remote['button']}, remote key={remote['f8']})")
+            require(local["managed"] and local["f8"] and local["button"], "Lost local controls")
+            def received():
+                game = host()["game"]
+                return game["active"] and game["turn"] and game["click"] and game["key"]
+            wait_for(received, 4)
+        finally:
+            host.event("btn", button="left", down=False)
+            host.event("key", key=key, down=False)
+        wait_for(lambda: not any(p()[k] for p in (host, client) for k in ("f8", "button")), 4)
+    finally:
+        host("menu")
+    wait_for(lambda: not host()["game"]["active"] and host()["shown"], 5)
+
+
 def repeat_entry(host, client):
     """Click the edit control immediately on re-entry at its parked edge pixel."""
     def edge(shown):
@@ -278,6 +314,9 @@ def pair(a, b, report, vm):
             a(item)
             time.sleep(.75)
             require(old["content"] == 80 and unchanged(old,b()), "File or directory drop forwarded")
+        for mode in ("hidden", "clip"):
+            step(f"game keeps raw motion, click and key on host ({mode})")
+            game_capture(a, b, mode)
         step("real pointer crosses edge, remote key and button, return")
         a("center")
         a.event("rel", axis="x", value=6)
@@ -375,6 +414,13 @@ def pair(a, b, report, vm):
     if vm:
         b("text 90")
         wait_for(lambda: a()["content"] == 90)
+        for mode in ("hidden", "clip"):
+            step(f"Windows 11 host keeps game controls and releases the edge ({mode})")
+            game_capture(b, a, mode)
+            b.event("rel", axis="x", value=6)
+            wait_for(lambda: a()["shown"] and not b()["shown"], 5)
+            b.event("rel", axis="x", value=-12)
+            wait_for(lambda: b()["shown"] and not a()["shown"], 5)
     step("revoke on host and re-pair after restart")
     b("revoke")
     wait_for(split)

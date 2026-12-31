@@ -62,6 +62,10 @@ impl Pointer {
     }
     /// Absolute Windows coordinates locally, deltas from the stationary anchor remotely.
     pub fn motion(&mut self, p: Point, drag: bool) -> Effect {
+        self.motion_if_free(p, drag, || true)
+    }
+    /// Consult the host only for a proposed handoff, before changing the recipient.
+    pub fn motion_if_free(&mut self, p: Point, drag: bool, free: impl FnOnce() -> bool) -> Effect {
         let remote = self.remote();
         let t = &self.tiles[self.current];
         let next = if remote {
@@ -88,6 +92,13 @@ impl Pointer {
             self.last_local = t.native.clamp(p)
         }
         let (i, point) = step(&self.tiles, self.current, next, drag);
+        // Keep the normal local edge handling: a proposed move can land on
+        // a Windows monitor excluded from the preset, requiring a warp.
+        let (i, point) = if !remote && self.tiles[i].peer != self.host && !free() {
+            (self.current, t.area.clamp(next))
+        } else {
+            (i, point)
+        };
 
         self.current = i;
         self.point = point;

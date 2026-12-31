@@ -32,6 +32,33 @@ fn warp((x, y): Point) -> bool {
     unsafe { SetCursorPos(x, y) != 0 }
 }
 
+// Called only on local -> remote entry. Once remote, our own parking
+// window hides the host cursor and must never prevent the trip back.
+fn host_cursor_free() -> bool {
+    let mut info = CURSORINFO {
+        cbSize: size_of::<CURSORINFO>() as u32,
+        ..Default::default()
+    };
+    let mut clip = Default::default();
+    // Games may hide the pointer (including SetCursor(NULL)) or confine
+    // a visible pointer to one window/monitor. Never undo their capture.
+    unsafe {
+        if GetCursorInfo(&mut info) == 0
+            || info.flags & CURSOR_SHOWING == 0
+            || info.hCursor.is_null()
+            || GetClipCursor(&mut clip) == 0
+        {
+            return false;
+        }
+        let left = GetSystemMetrics(SM_XVIRTUALSCREEN);
+        let top = GetSystemMetrics(SM_YVIRTUALSCREEN);
+        clip.left <= left
+            && clip.top <= top
+            && clip.right >= left + GetSystemMetrics(SM_CXVIRTUALSCREEN)
+            && clip.bottom >= top + GetSystemMetrics(SM_CYVIRTUALSCREEN)
+    }
+}
+
 // A low-level hook receives the proposed position. Windows may already have
 // relocated the stationary host cursor, even after the last display scan.
 fn remote_delta(proposed: Point, anchor: Point, actual: Option<Point>) -> Option<(Point, bool)> {
@@ -287,7 +314,10 @@ impl Router {
         } else {
             (p, false)
         };
-        match self.pointer.motion(next, self.held.dragging()) {
+        match self
+            .pointer
+            .motion_if_free(next, self.held.dragging(), host_cursor_free)
+        {
             Effect::Local => false,
             Effect::Warp(dest) => warp(dest),
             Effect::Enter => {

@@ -1,6 +1,7 @@
 //! Guest only. No test interface is linked into Switchly.exe.
 mod config;
 mod control;
+mod game;
 mod picker;
 use anyhow::{Result, ensure};
 use arboard::{Clipboard, ImageData};
@@ -189,6 +190,8 @@ fn input_probe(anchor: bool) {
 }
 fn fixture(cmd: &str, param: &str) -> Result<()> {
     match cmd {
+        "game" => game::start(param)?,
+        "menu" => game::stop()?,
         "reset_click" => CLICKED.store(false, std::sync::atomic::Ordering::Relaxed),
         "config" => {
             let status = config::guest_probe().err().unwrap_or("verified");
@@ -265,6 +268,7 @@ fn fixture(cmd: &str, param: &str) -> Result<()> {
     Ok(())
 }
 fn observe(state: &mut serde_json::Value) {
+    state["game"] = game::status();
     state["picker"] = picker::status().into();
     if let Some(status) = CCD.get() {
         state["ccd"] = (*status).into();

@@ -4,6 +4,23 @@ use switchly_rules::layout::effective;
 use switchly_rules::pointer::{Effect, Pointer};
 
 #[test]
+fn hidden_game_pointer_cannot_escape_c_onto_the_excluded_windows_copy_of_b() {
+    let mut pair = work();
+    pair.pc[1].display.rect.x = 2560;
+    let route = effective(&pair.saved, |t| pair.resolve(t));
+    let mut p = Pointer::new("local", route, (2570, 500)).unwrap();
+    let overshoot = (2510, 500);
+    assert!(pair.pc[0].display.rect.contains(overshoot));
+    assert_eq!(
+        p.motion_if_free(overshoot, false, || false),
+        Effect::Warp((2560, 500))
+    );
+    assert_eq!(p.target(), ("local", "pc-C", (2560, 500)));
+    assert_eq!(p.motion_if_free((2560, 500), false, || true), Effect::Enter);
+    assert_eq!(p.target(), ("laptop", "laptop-B", (4479, 500)));
+}
+
+#[test]
 fn switching_b_to_pc_keeps_a_and_tracks_the_moved_host_display() {
     for preset_first in [false, true] {
         let mut pair = work();
