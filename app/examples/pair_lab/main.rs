@@ -1,5 +1,18 @@
 //! Guest only. No test interface is linked into Switchly.exe.
 mod control;
+mod session;
+#[cfg(test)]
+mod session_tests {
+    #[test]
+    fn require_known_session_level_and_flag() {
+        use super::session::locked;
+        assert_eq!(locked(1, 0), Some(true));
+        assert_eq!(locked(1, 1), Some(false));
+        assert_eq!(locked(1, -1), None);
+        assert_eq!(locked(1, 2), None);
+        assert_eq!(locked(2, 0), None);
+    }
+}
 use anyhow::{Result, ensure};
 use arboard::{Clipboard, ImageData};
 use std::{fs::OpenOptions, io::BufReader, os::windows::fs::OpenOptionsExt, path::Path};
@@ -176,6 +189,9 @@ fn input_probe() {
 }
 fn fixture(cmd: &str, param: &str) -> Result<()> {
     match cmd {
+        "session" => session::start(),
+        "manual_lock" => session::manual()?,
+        "idle_lock" => session::idle()?,
         "probe" => {
             std::thread::spawn(input_probe);
         }
@@ -240,6 +256,18 @@ fn fixture(cmd: &str, param: &str) -> Result<()> {
     Ok(())
 }
 fn observe(state: &mut serde_json::Value) {
+    if session::observing() {
+        state["locked"] = session::current().into();
+        if state["locked"] == false {
+            session::timer(state);
+        }
+        let mut point = POINT::default();
+        if state["locked"] == false && unsafe { GetCursorPos(&mut point) } != 0 {
+            state["x"] = point.x.into();
+            state["y"] = point.y.into();
+        }
+        return;
+    }
     if let Some(desktop) = DESKTOP.get() {
         state["desktop"] = desktop.clone();
     }
