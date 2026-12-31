@@ -117,6 +117,7 @@ class Node:
                 key(False, "shift")
                 wait_for(lambda: not self()["peers"] and not self()["shift"] and not self()["f8"], 8)
                 wait_for(lambda: self()["shown"] and other()["shown"], 5)
+                wait_for(lambda: self()["restore_ms"] is not None, 5)
                 key(True)
                 try:
                     wait_for(lambda: self()["f8"] and not other()["f8"], 4)

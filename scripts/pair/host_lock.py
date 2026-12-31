@@ -123,17 +123,36 @@ def connect(host, client):
         s["send"] and s["receive"] for s in (host(), client())))
 
 
-def observe_client(host, client):
+def client_paused(a, b):
+    return (is_locked(b) and a["selected"] and b["pinned"] and not a["managed"]
+            and a["generation"] == b["mirror"] and a["generation"] > 0
+            and all(s["running"] and s["trusted"] == s["peers"] == 1 and not s["code"]
+                    and not s["send"] and not s["receive"] for s in (a,b)))
+
+
+def idle_client(client):
+    # GetLastInputInfo can include boot and discovery time. Establish a fresh
+    # guest-local baseline before enabling the saver, as in the host scenarios.
+    require(not activity(client, client, 2), "Client locked during setup")
+    state = client("session")
+    require(not is_locked(state) and type(state.get("idle_seconds")) is int
+            and 0 <= state["idle_seconds"] < 5, "No fresh client idle baseline")
+    verify_timer(client("idle_lock"))
+    idle_control(client)
+
+
+def observe_client(host, client, automatic):
     connect(host, client)
     before = client()["connection"]
     require(not locked(client), "Expected unlocked client")
-    client("manual_lock")
-    confirm_lock(client)
+    if automatic:
+        idle_client(client)
+    else:
+        client("manual_lock")
+        confirm_lock(client)
 
     def paused():
-        a, b = host(), client("session")
-        return (is_locked(b) and not a["managed"] and
-                all(s["peers"] == 1 and not s["send"] and not s["receive"] for s in (a,b)))
+        return client_paused(host(), client("session"))
 
     wait_for(paused, 12)
     require(client()["connection"] == before, "Client lock lost QUIC")
@@ -144,6 +163,17 @@ def observe_client(host, client):
         host.qmp("set_link", {"name":"nic", "up":True})
     wait_for(paused, 60)
     require(client()["connection"] != before, "Client did not reconnect while locked")
+    host("revoke")
+    wait_for(lambda: not host()["peers"] and not client()["peers"], 15)
+    # Restart removes the transient disconnect block. Trust must still be gone.
+    host("stop")
+    host("start")
+    wait_for(lambda: host()["code"] and client()["code"], 60)
+    a, b = host(), client("session")
+    require(is_locked(b) and a["trusted"] == 0 and not a["managed"] and
+            all(not s["peers"] and not s["send"] and not s["receive"] for s in (a,b)),
+            "Revoked host regained access")
+    host("no")
 
 
 def observe(host, client, remote, automatic):
@@ -205,7 +235,8 @@ def run_cases(record=lambda case: None):
     for automatic in (True, False):
         for remote in (True, False):
             print("Automatic:", automatic, "pointer on client:", remote, flush=True)
-            case = {"host": True, "automatic": automatic, "remote": remote, "status":"failed"}
+            case = {"host": True, "host_os": 10, "client_os": 11, "mode":"ordinary",
+                    "automatic": automatic, "remote": remote, "status":"failed"}
             try:
                 with guests() as (host, client):
                     observe(host, client, remote, automatic)
@@ -239,14 +270,18 @@ if __name__ == "__main__":
             run_cases(record)
         except AssertionError as error:
             host_failure = error
-        print("Client lock and trusted reconnect", flush=True)
-        client_case = {"host":False, "status":"failed"}
-        try:
-            with guests() as (host, client):
-                observe_client(host, client)
-            client_case["status"] = "passed"
-        finally:
-            record(client_case)
+        for automatic in (False, True):
+            print("Ordinary client pause, reconnect and revocation. Automatic:", automatic, flush=True)
+            client_case = {"host":False, "mode":"ordinary", "automatic":automatic,
+                           "host_os":11 if automatic else 10, "client_os":10 if automatic else 11,
+                           "status":"failed"}
+            try:
+                with guests() as nodes:
+                    host, client = reversed(nodes) if automatic else nodes
+                    observe_client(host, client, automatic)
+                client_case["status"] = "passed"
+            finally:
+                record(client_case)
         if host_failure:
             raise host_failure
     except BaseException:

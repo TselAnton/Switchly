@@ -70,17 +70,21 @@ async fn quic_close_reasons_survive_cleanup() -> Result<()> {
         let (sender, rx) = mpsc::channel(1);
         drop(rx);
         let link = Link {
+            activation: 0,
             name: "Remote".into(),
             end: Default::default(),
             sender,
             conn: b.clone(),
         };
-        assert!(!link.enqueue(Packet::Input(switchly_rules::wire::Frame {
-            epoch: 2,
-            seq: 1,
-            target: None,
-            action: None
-        })));
+        assert!(!link.enqueue(Packet::Input(
+            1,
+            switchly_rules::wire::Frame {
+                epoch: 2,
+                seq: 1,
+                target: None,
+                action: None
+            }
+        )));
         assert!(link.end.get().is_none());
         finish_session(&b, false);
         assert!(session_end(b.close_reason()) == expected);
@@ -157,6 +161,47 @@ pub struct Peer {
     requested: Option<(Option<String>, Vec<String>)>,
     link: Link,
 }
+const DISPLAY_GRACE: Duration = Duration::from_millis(300);
+
+#[derive(Default)]
+struct RestoreTimer(Option<Instant>);
+impl RestoreTimer {
+    fn arm(&mut self, now: Instant) {
+        self.0 = Some(now + DISPLAY_GRACE);
+    }
+    fn cancel(&mut self) {
+        self.0 = None;
+    }
+    fn pending(&self) -> bool {
+        self.0.is_some()
+    }
+    fn due(&self, now: Instant) -> bool {
+        self.0.is_some_and(|deadline| deadline <= now)
+    }
+}
+
+#[test]
+fn reconnect_cancels_the_old_display_deadline() {
+    let mut timer = RestoreTimer::default();
+    let start = Instant::now();
+    timer.arm(start);
+    assert!(!timer.due(start));
+    assert!(timer.due(start + Duration::from_millis(500)));
+    timer.cancel();
+    assert!(!timer.due(start + DISPLAY_GRACE));
+    let second = start + Duration::from_millis(150);
+    timer.arm(second);
+    assert!(!timer.due(start + DISPLAY_GRACE));
+    assert!(timer.due(second + DISPLAY_GRACE));
+}
+
+impl Peer {
+    fn participates(&self) -> bool {
+        self.requested
+            .as_ref()
+            .is_some_and(|(_, ids)| !ids.is_empty())
+    }
+}
 impl Drop for Peer {
     fn drop(&mut self) {
         self.link.conn.close(0u32.into(), b"stop")
@@ -185,10 +230,10 @@ impl Drop for Run {
 // Capture epochs occupy disjoint ranges. A pause cancels queued events from the
 // old range, including after a fast unlock. Always deliver the release frame.
 #[derive(Clone, Default)]
-struct Barrier(Arc<AtomicU64>, Arc<std::sync::atomic::AtomicBool>);
+struct Barrier(Arc<AtomicU64>, tokio::sync::watch::Sender<bool>);
 impl Barrier {
     fn allows(&self, packet: &Packet) -> bool {
-        !matches!(packet, Packet::Input(f) if f.target.is_some()
+        !matches!(packet, Packet::Input(_, f) if f.target.is_some()
             && f.epoch < self.0.load(Ordering::Acquire))
     }
 }
@@ -197,7 +242,7 @@ impl Barrier {
 struct HostRouting {
     paused: bool,
     capture: Option<Capture>,
-    routed_sessions: BTreeMap<String, usize>,
+    routed_sessions: BTreeMap<String, (usize, u32)>,
     tiles: Vec<Tile>,
     epoch: u64,
     barrier: Barrier,
@@ -206,7 +251,7 @@ struct HostRouting {
 impl HostRouting {
     fn session(&mut self, paused: bool) {
         self.paused = paused;
-        self.barrier.1.store(paused, Ordering::Release);
+        self.barrier.1.send_replace(paused);
         if paused {
             self.barrier
                 .0
@@ -227,6 +272,7 @@ impl HostRouting {
 pub struct Service {
     pub diagnostics: Diagnostics,
     attempted: bool,
+    retry_lost: bool,
     runtime: Runtime,
     me: Arc<Identity>,
     store: Store,
@@ -247,7 +293,7 @@ pub struct Service {
     selected: Vec<String>,
     revision: u64,
     new_peer: bool,
-    release_at: Option<Instant>,
+    restore: RestoreTimer,
     next: Instant,
     refresh: Instant,
     display_scan: Option<oneshot::Receiver<Vec<Display>>>,
@@ -264,6 +310,7 @@ impl Service {
         Ok(Self {
             diagnostics,
             attempted: false,
+            retry_lost: false,
             runtime: Runtime::new()?,
             me: Arc::new(identity),
             store,
@@ -284,7 +331,7 @@ impl Service {
             selected: vec![],
             revision: 0,
             new_peer: false,
-            release_at: None,
+            restore: RestoreTimer::default(),
             next: Instant::now(),
             refresh: Instant::now() + Duration::from_secs(2),
             display_scan: None,
@@ -332,7 +379,7 @@ impl Service {
         match peer.displays.receive(&request, &current) {
             RequestState::New => {
                 peer.display_result = None;
-                self.release_at = None;
+                self.restore.cancel();
                 self.selected = request.ids.clone();
                 if let Some(worker) = &mut self.worker {
                     worker.request(Change {
@@ -397,7 +444,7 @@ impl Service {
         if !any {
             local.clear();
         }
-        if local.is_empty() && self.release_at.is_some() {
+        if local.is_empty() && self.restore.pending() && self.state.selected == book.active {
             return;
         }
         let retry = !local.is_empty() && (self.new_peer || self.state.selected != book.active);
@@ -405,18 +452,18 @@ impl Service {
             self.new_peer = false;
         }
         if local != self.selected || retry {
-            self.release_at = None;
+            self.restore.cancel();
             self.selected = local.clone();
             self.worker.as_mut().unwrap().request(Change {
                 ids: Some(local),
                 reply: None,
             });
         } else if !local.is_empty() {
-            self.release_at = None;
+            self.restore.cancel();
         }
     }
     fn release_displays(&mut self) {
-        self.release_at = None;
+        self.restore.cancel();
         if !self.selected.is_empty() || !self.excluded.is_empty() {
             self.selected.clear();
             if let Some(worker) = &mut self.worker {
@@ -428,7 +475,7 @@ impl Service {
         }
     }
     fn driver_tick(&mut self) {
-        if self.release_at.is_some_and(|t| t <= Instant::now()) {
+        if self.restore.due(Instant::now()) {
             self.release_displays();
         }
         let Some(worker) = &mut self.worker else {
@@ -604,6 +651,7 @@ impl Service {
         }
         self.diagnostics.reset();
         self.attempted = false;
+        self.retry_lost = false;
         self.peers.clear();
         self.release_displays();
         self.requests.clear();
@@ -755,10 +803,16 @@ impl Service {
         Ok(())
     }
     fn route(&self, book: &crate::book::Book, route: &mut HostRouting) -> Result<()> {
-        let links = self
+        // Snapshot each activation once. Frames already queued on an older
+        // route must never acquire the new revision at send time.
+        let links: BTreeMap<_, _> = self
             .peers
             .iter()
-            .map(|(id, p)| (id.clone(), p.link.clone()))
+            .filter_map(|(id, p)| {
+                let mut link = p.link.clone();
+                link.activation = p.clip.remote_activation()?;
+                Some((id.clone(), link))
+            })
             .collect();
         let next = book
             .current()
@@ -770,7 +824,7 @@ impl Service {
                         &self
                             .peers
                             .get(&t.peer)
-                            .filter(|p| p.clip.remote_active())?
+                            .filter(|_| links.contains_key(&t.peer))?
                             .screens
                     };
                     list.iter().find(|d| d.id == t.id).map(|d| d.rect)
@@ -779,11 +833,10 @@ impl Service {
             .unwrap_or_default();
         // A reconnect can replace a QUIC stream between UI polls without
         // changing a single tile. Never keep sending to the previous session.
-        let sessions: BTreeMap<_, _> = self
-            .peers
+        let sessions: BTreeMap<_, _> = links
             .iter()
             .filter(|(id, _)| next.iter().any(|t| &t.peer == *id))
-            .map(|(id, p)| (id.clone(), p.link.conn.stable_id()))
+            .map(|(id, p)| (id.clone(), (p.conn.stable_id(), p.activation)))
             .collect();
         if next == route.tiles && sessions == route.routed_sessions {
             return Ok(());
@@ -850,35 +903,47 @@ impl Service {
             )
         });
         let mut lost = false;
-        let connected = !self.peers.is_empty();
+        let mut lost_participant = false;
+        let mut left_participant = false;
         self.peers.retain(|id, p| {
             let reason = p.link.conn.close_reason();
             if reason.is_none() && !p.link.sender.is_closed() {
                 return true;
             }
-            lost |= session_end(reason.clone()) != End::Manual;
-            self.diagnostics.ended(
-                id,
-                &p.name,
-                p.link
-                    .end
-                    .get()
-                    .copied()
-                    .unwrap_or_else(|| session_end(reason)),
-            );
+            let end = p
+                .link
+                .end
+                .get()
+                .copied()
+                .unwrap_or_else(|| session_end(reason));
+            lost |= end != End::Manual;
+            if self.settings.client || p.participates() {
+                left_participant = true;
+                lost_participant |= end != End::Manual;
+            }
+            self.diagnostics.ended(id, &p.name, end);
             false
         });
-        if connected && self.peers.is_empty() {
-            if lost {
-                self.release_at = Some(Instant::now() + Duration::from_millis(300));
+        if left_participant && !self.peers.values().any(Peer::participates) {
+            // Do not wait for the next UI refresh or the display grace period.
+            let mut route = self.routing.lock().unwrap();
+            route.capture = None;
+            route.routed_sessions.clear();
+            route.tiles.clear();
+            self.state.route = switchly_rules::Route::Windows;
+            drop(route);
+            if lost_participant && !self.selected.is_empty() {
+                self.restore.arm(Instant::now());
             } else {
                 self.release_displays();
             }
         }
+        // The client task can finish one poll after its peer disappears.
+        self.retry_lost |= lost && self.settings.client;
         if self.run.as_ref().is_some_and(|r| r.task.is_finished()) {
             self.run = None;
             self.next = Instant::now()
-                + if lost {
+                + if std::mem::take(&mut self.retry_lost) {
                     Duration::ZERO
                 } else {
                     Duration::from_secs(3)
@@ -1022,6 +1087,7 @@ impl Context {
             screens: vec![],
             available: vec![],
             link: Link {
+                activation: 0,
                 end: end.clone(),
                 name: session.name.clone(),
                 sender,
@@ -1078,20 +1144,28 @@ impl Context {
             }
         };
         let receiver = async {
-            let mut paused = false;
+            let mut desktop = self.barrier.1.subscribe();
+            let mut paused = *desktop.borrow_and_update();
             loop {
-                let packet: Packet =
-                    timeout(Duration::from_millis(1800), pair::read(&mut recv)).await??;
-                // A driver can relocate the client's cursor without a change of
-                // preset membership. Revisit parking even on an idle link (Ping).
-                if self.settings.client {
-                    let blocked = self.barrier.1.load(Ordering::Acquire);
-                    if blocked && !paused {
-                        // The desktop may already be inaccessible. Do not tear down QUIC.
-                        let _ = playback.stop();
+                // Keep a partial length-prefixed read and its deadline intact across
+                // desktop transitions. Even a coalesced lock/unlock revokes holds.
+                let read = timeout(Duration::from_millis(1800), pair::read(&mut recv));
+                tokio::pin!(read);
+                let packet: Packet = loop {
+                    tokio::select! {
+                        biased;
+                        change = desktop.changed(), if self.settings.client => {
+                            change?;
+                            paused = *desktop.borrow_and_update();
+                            let stopped = playback.stop();
+                            if !paused {
+                                stopped?;
+                                playback.participate(clip.remote_activation().is_some())?;
+                            }
+                        }
+                        packet = &mut read => break packet??,
                     }
-                    paused = blocked;
-                }
+                };
                 if self.settings.client && !paused && screens_rx.has_changed()? {
                     screens_rx.mark_unchanged();
                     playback.displays_changed()?;
@@ -1155,8 +1229,12 @@ impl Context {
                     } => {
                         clip.receive(mode, active, revision)?;
                         // Only the host's active flag describes preset membership.
-                        if self.settings.client {
-                            playback.participate(active && !paused)?;
+                        if self.settings.client && !paused {
+                            if active {
+                                playback.participate(true)?;
+                            } else {
+                                playback.stop()?;
+                            }
                         }
                     }
                     Packet::Identify(codes) => {
@@ -1169,9 +1247,9 @@ impl Context {
                             .try_send(Notice::Screens(session.id.clone(), conn.stable_id(), list))
                             .map_err(|_| anyhow::anyhow!("Очередь заполнена"))?;
                     }
-                    Packet::Input(f) => {
+                    Packet::Input(activation, f) => {
                         ensure!(self.settings.client);
-                        if paused {
+                        if paused || *desktop.borrow() || !clip.allows_input(activation) {
                             continue;
                         }
                         // Frames queued before a mode change can refer to vanished coordinates.
@@ -1186,9 +1264,7 @@ impl Context {
                             continue;
                         }
                         if let Err(error) = playback.accept(f, &screens_rx.borrow().active) {
-                            if self.barrier.1.load(Ordering::Acquire)
-                                || crate::host_session::current() != Some(false)
-                            {
+                            if *desktop.borrow() || crate::host_session::current() != Some(false) {
                                 let _ = playback.stop();
                             } else {
                                 return Err(error);
@@ -1239,12 +1315,15 @@ fn lock_rejects_queued_input_but_allows_release_and_new_capture() {
     host.session(false);
     host.epoch = 1 << 32;
     let frame = |epoch, target| {
-        Packet::Input(Frame {
-            epoch,
-            target,
-            seq: 1,
-            action: None,
-        })
+        Packet::Input(
+            1,
+            Frame {
+                epoch,
+                target,
+                seq: 1,
+                action: None,
+            },
+        )
     };
     let target = || Some(("screen".to_owned(), (0, 0)));
     let old = frame(host.epoch + 7, target());

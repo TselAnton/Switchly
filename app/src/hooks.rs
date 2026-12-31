@@ -211,8 +211,9 @@ impl Playback {
         Ok(())
     }
     pub fn stop(&mut self) -> Result<()> {
-        self.participate(false)?;
-        self.release()
+        self.order.clear_position();
+        let visibility = self.participate(false);
+        self.release().and(visibility)
     }
     fn release(&mut self) -> Result<()> {
         self.cursor.client(false, &self.name, &self.log);
@@ -223,6 +224,7 @@ impl Playback {
 
 #[derive(Clone)]
 pub struct Link {
+    pub activation: u32,
     pub end: Arc<std::sync::OnceLock<End>>,
     pub name: String,
     pub sender: Sender<Packet>,
@@ -279,7 +281,7 @@ impl Router {
             action: a,
         };
         if let Some(link) = self.links.get(&self.selected) {
-            if link.enqueue(Packet::Input(f)) {
+            if link.enqueue(Packet::Input(link.activation, f)) {
                 return true;
             }
             self.lost.store(true, Ordering::Release);
@@ -419,12 +421,15 @@ impl Router {
     fn leave(&mut self) {
         self.epoch += 1;
         if let Some(l) = self.links.get(&self.selected) {
-            l.enqueue(Packet::Input(Frame {
-                epoch: self.epoch,
-                seq: 0,
-                target: None,
-                action: None,
-            }));
+            l.enqueue(Packet::Input(
+                l.activation,
+                Frame {
+                    epoch: self.epoch,
+                    seq: 0,
+                    target: None,
+                    action: None,
+                },
+            ));
         }
     }
     fn update(&mut self, tiles: Vec<Tile>, links: Links) {

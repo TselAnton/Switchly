@@ -29,6 +29,9 @@ pub fn run(input: impl BufRead + Send + 'static, mut output: impl Write, node: &
     let mut events = [false; 4];
     let mut last_connection: Option<quinn::Connection> = None;
     let mut connections = 0u64;
+    let mut loss = None;
+    let mut input_ms = None;
+    let mut restore_ms = None;
     writeln!(output, "SWNODE {node}")?;
     output.flush()?;
     thread::spawn(move || {
@@ -43,7 +46,25 @@ pub fn run(input: impl BufRead + Send + 'static, mut output: impl Write, node: &
             client.poll();
             client.apply(&Book::default())?;
         }
+        let before_poll = std::time::Instant::now();
+        let was_pending = service.restoring();
         service.poll();
+        if !was_pending && service.restoring() {
+            loss = Some(before_poll);
+            input_ms = None;
+            restore_ms = None;
+        }
+        if let Some(start) = loss {
+            if service.state.route == switchly_rules::Route::Windows {
+                input_ms.get_or_insert_with(|| start.elapsed().as_millis());
+            }
+            if !service.restoring() {
+                if service.peers.is_empty() {
+                    restore_ms = Some(start.elapsed().as_millis());
+                }
+                loss = None;
+            }
+        }
         service.apply(&book)?;
         let line = match rx.recv_timeout(Duration::from_millis(16)) {
             Ok(line) => line,
@@ -146,6 +167,10 @@ pub fn run(input: impl BufRead + Send + 'static, mut output: impl Write, node: &
                 ..s.settings.clone()
             })?,
             "sleep" | "wake" => s.power(cmd == "sleep"),
+            "cycle_session" => {
+                s.test_lock(true);
+                s.test_lock(false);
+            }
             "pause_session" | "resume_session" => s.test_lock(cmd == "pause_session"),
             "clear" => book = Book::default(),
             "reload" => {
@@ -154,7 +179,12 @@ pub fn run(input: impl BufRead + Send + 'static, mut output: impl Write, node: &
                 service = node_service(store.clone())?;
             }
             "layout" | "identify" => {
-                let id = remote()?;
+                let id = s
+                    .peers
+                    .iter()
+                    .find(|(_, p)| p.name != "Secondary")
+                    .map(|(id, _)| id.clone())
+                    .context("main peer")?;
                 let local = s.available();
                 let pick = |d: &&switchly_rules::display::Display| {
                     if param == "second" {
@@ -172,7 +202,7 @@ pub fn run(input: impl BufRead + Send + 'static, mut output: impl Write, node: &
                 if cmd == "identify" {
                     s.identify(vec![(id, b.id.clone(), "B1".to_owned())])?;
                 } else {
-                    let tiles = vec![
+                    let mut tiles = vec![
                         Tile {
                             peer: "local".into(),
                             id: a.id.clone(),
@@ -194,6 +224,24 @@ pub fn run(input: impl BufRead + Send + 'static, mut output: impl Write, node: &
                             native: b.rect,
                         },
                     ];
+                    if param == "both" {
+                        let (id, peer) = s
+                            .peers
+                            .iter()
+                            .find(|(_, p)| p.name == "Secondary")
+                            .context("second peer")?;
+                        let other = peer.available.first().context("secondary screen")?;
+                        tiles.push(Tile {
+                            peer: id.clone(),
+                            id: other.id.clone(),
+                            native: other.rect,
+                            area: switchly_rules::display::Rect {
+                                x: a.rect.x - other.rect.w,
+                                y: a.rect.y,
+                                ..other.rect
+                            },
+                        });
+                    }
                     book = Book {
                         active: Some("lab".into()),
                         presets: vec![Preset {
@@ -237,6 +285,11 @@ pub fn run(input: impl BufRead + Send + 'static, mut output: impl Write, node: &
             "extra_code":extra.as_ref().and_then(|s|s.requests.front()).map(|r|fingerprint(r.code.as_bytes())),
             "extra_linked":extra.as_ref().is_some_and(|s|s.peers.len()==1),
             "renamed":s.settings.target=="Дом",
+            "input_ms":input_ms, "restore_ms":restore_ms,
+            "pending_restore":s.restoring(),
+            "extra_screens":s.peers.values().any(|p| p.name=="Secondary" && !p.available.is_empty()),
+            "extra_refused":s.peers.values().any(|p| p.name=="Secondary" && p.display_result.as_ref().is_some_and(|r|r.failure.is_some())),
+            "main_ok":s.peers.values().any(|p| p.name!="Secondary" && p.display_result.as_ref().is_some_and(|r|r.failure.is_none())),
             "code":s.requests.front().map(|r|fingerprint(r.code.as_bytes())),
             "trusted":s.trust.peers.len(), "pinned":s.settings.pin.is_some(),
             "running":s.state.role.is_some(), "hosts":s.hosts.len(),

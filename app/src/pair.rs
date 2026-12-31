@@ -33,7 +33,7 @@ pub struct Session {
     pub send: SendStream,
     pub recv: RecvStream,
 }
-const VERSION: u16 = 2;
+const VERSION: u16 = 3;
 pub async fn authenticate_for<F: Future<Output = bool>>(
     deadline: Duration,
     conn: &Connection,

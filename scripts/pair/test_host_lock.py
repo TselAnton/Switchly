@@ -5,6 +5,33 @@ from host_lock import activity, confirm_lock, guests
 
 
 class HostLockTests(unittest.TestCase):
+    @patch("host_lock.activity", return_value=False)
+    @patch("host_lock.idle_control")
+    def test_client_saver_requires_fresh_idle_baseline(self, control, motion):
+        from host_lock import idle_client
+        for stale in (None, -1, 30, True):
+            client = Mock(return_value={"locked": False, "idle_seconds": stale})
+            with self.assertRaises(AssertionError):
+                idle_client(client)
+            client.assert_called_once_with("session")
+        control.assert_not_called()
+        client = Mock(side_effect=[{"locked": False, "idle_seconds": 0}, {"timer":[1,1,15]}])
+        idle_client(client)
+        motion.assert_called_with(client, client, 2)
+        control.assert_called_once_with(client)
+
+    def test_client_pause_requires_trust_selection_and_policy_convergence(self):
+        from host_lock import client_paused
+        a = dict(selected=True, managed=False, running=True, trusted=1, code=None,
+                 peers=1, send=False, receive=False, generation=2)
+        b = dict(a, locked=True, pinned=True, mirror=2)
+        self.assertTrue(client_paused(a, b))
+        for change in (dict(selected=False), dict(managed=True), dict(generation=0)):
+            self.assertFalse(client_paused(a | change, b))
+        for change in (dict(pinned=False), dict(code="pending"), dict(trusted=0),
+                       dict(locked=False), dict(mirror=3), dict(receive=True)):
+            self.assertFalse(client_paused(a, b | change))
+
     def test_lock_alone_is_insufficient_for_pause(self):
         from host_lock import assert_paused
 

@@ -25,7 +25,40 @@ pub fn locked(level: u32, flag: i32) -> Option<bool> {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Session {
+    Interactive,
+    Locked,
+    Disconnected,
+    Unavailable,
+}
+
+fn classify(level: u32, state: i32, flag: i32) -> Session {
+    if level != 1 {
+        return Session::Unavailable;
+    }
+    if state == WTSDisconnected {
+        return Session::Disconnected;
+    }
+    if state != WTSActive {
+        return Session::Unavailable;
+    }
+    match locked(level, flag) {
+        Some(true) => Session::Locked,
+        Some(false) => Session::Interactive,
+        None => Session::Unavailable,
+    }
+}
+
 pub fn current() -> Option<bool> {
+    match query() {
+        Session::Locked => Some(true),
+        Session::Interactive => Some(false),
+        _ => None,
+    }
+}
+
+fn query() -> Session {
     let mut data = null_mut();
     let mut size = 0;
     // A successful WTS query owns one buffer. Never export the identity fields.
@@ -39,21 +72,32 @@ pub fn current() -> Option<bool> {
         ) == 0
             || data.is_null()
         {
-            return None;
+            return Session::Unavailable;
         }
         let status = if size as usize >= size_of::<WTSINFOEXW>() {
             let info = &*data.cast::<WTSINFOEXW>();
-            if info.Level == 1 && info.Data.WTSInfoExLevel1.SessionState == WTSActive {
-                locked(info.Level, info.Data.WTSInfoExLevel1.SessionFlags)
+            if info.Level == 1 {
+                let data = &info.Data.WTSInfoExLevel1;
+                classify(info.Level, data.SessionState, data.SessionFlags)
             } else {
-                None
+                Session::Unavailable
             }
         } else {
-            None
+            Session::Unavailable
         };
         WTSFreeMemory(data.cast());
         status
     }
+}
+
+#[test]
+fn only_an_active_session_has_known_lock_state() {
+    assert_eq!(classify(1, WTSActive, 1), Session::Interactive);
+    assert_eq!(classify(1, WTSActive, 0), Session::Locked);
+    assert_eq!(classify(1, WTSDisconnected, 1), Session::Disconnected);
+    assert_eq!(classify(1, WTSDown, 0), Session::Unavailable);
+    assert_eq!(classify(1, WTSActive, -1), Session::Unavailable);
+    assert_eq!(classify(2, WTSActive, 1), Session::Unavailable);
 }
 
 thread_local! {

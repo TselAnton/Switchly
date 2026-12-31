@@ -29,6 +29,12 @@ def wait_for(predicate, timeout=25):
     raise TimeoutError("Condition did not become true in time")
 
 
+def verify_loss_timing(state):
+    route, restore = state.get("input_ms"), state.get("restore_ms")
+    require(type(route) is int and type(restore) is int and 0 <= route < restore <= 500,
+            "Local input must precede display restoration within 500 ms")
+
+
 def config_probe(guest):
     value = guest("config").get("ccd")
     require(value in ("verified","inventory","validate","apply","mismatch"), "Invalid display probe result")
@@ -344,8 +350,21 @@ def pair(a, b, report, vm):
     b("extra_yes")
     a("yes")
     wait_for(lambda: a()["peers"] == 2 and b()["extra_linked"])
+    if not vm:
+        step("two active clients, secondary without display owner refuses independently")
+        wait_for(lambda: a()["extra_screens"])
+        a("layout both")
+        wait_for(lambda: a()["main_ok"] and a()["extra_refused"] and
+                 a()["local_active"] == b()["local_active"] == 1)
+        require(a()["managed"] and b()["peers"] == 1, "One refusal disabled the primary")
     b("extra_stop")
     wait_for(linked)
+    if not vm:
+        step("first client stays active after secondary leaves, clear restores both PCs")
+        require(a()["managed"] and a()["local_active"] == 1, "Partial exit restored host")
+        a("clear")
+        wait_for(lambda: not a()["managed"] and
+                 a()["local_active"] == b()["local_active"] == 2)
     require(a()["trusted"] == 2 and b()["trusted"] == 1, "Wrong trusted identities")
     a("forget_extra")
     require(a()["trusted"] == 1 and linked(), "Wrong peer revoked")
@@ -391,6 +410,15 @@ def pair(a, b, report, vm):
         b("stop")
         wait_for(split)
         wait_for(lambda: all(n()["local_active"] == 2 for n in (a,b)))
+        b("reject_once")
+        b("start")
+        reconnect()
+        step("second refusal on reconnect is stable until the next connection")
+        wait_for(lambda: a()["display_ok"] is False and a()["primary"] == 2)
+        time.sleep(.65)
+        require(b()["local_active"] == 2 and a()["display_ok"] is False, "Repeated selection")
+        b("stop")
+        wait_for(split)
         b("start")
         reconnect()
         wait_for(lambda: selected(2))
@@ -466,6 +494,9 @@ def pair(a, b, report, vm):
         displaced_pointer(a, b)
         step("abrupt network loss with held key and reconnect")
         a.cross(b, disconnect=True)
+        measured = a()
+        step(f"host route local in {measured['input_ms']} ms, restore requested in {measured['restore_ms']} ms from loss poll")
+        verify_loss_timing(measured)
         reconnect()
         wait_for(lambda: all(p()["lost"] and p()["restored"] for p in (a,b)))
         check_policy(True, True)
@@ -487,6 +518,33 @@ def pair(a, b, report, vm):
     check_policy(True, True)
     wait_for(lambda: a()["managed"])
     require(b()["connection"] == connection, "Unlock needed a new connection")
+    step("fast client pause and resume replace the route even between network polls")
+    previous = b()["generation"]
+    if vm:
+        b("center")
+        a("edge")
+        time.sleep(.25)
+        for _ in range(6):
+            a.event("rel", axis="x", value=6)
+            time.sleep(.08)
+        wait_for(lambda: b()["x"] < 350, 5)
+        a.event("key", key={"type":"qcode","data":"shift"}, down=True)
+        a.event("btn", button="left", down=True)
+        wait_for(lambda: b()["shift"] and b()["button"], 4)
+    b("cycle_session")
+    check_policy(True, True)
+    wait_for(lambda: a()["managed"] and b()["generation"] > previous)
+    require(b()["connection"] == connection, "Fast pause lost QUIC")
+    if vm:
+        wait_for(lambda: not b()["shift"] and not b()["button"], 4)
+        a.event("btn", button="left", down=False)
+        a.event("key", key={"type":"qcode","data":"shift"}, down=False)
+        wait_for(lambda: a()["shown"] and not b()["shown"], 5)
+        a.event("key", key={"type":"qcode","data":"f8"}, down=True)
+        try:
+            wait_for(lambda: a()["f8"] and not b()["f8"], 4)
+        finally:
+            a.event("key", key={"type":"qcode","data":"f8"}, down=False)
     step("exclude peer from active layout")
     a("clear")
     check_policy(False, False)
