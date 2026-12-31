@@ -277,13 +277,17 @@ fn signed_local_source_prepares_but_does_not_install() -> Result<()> {
     };
     let key = Ed25519KeyPair::from_seed_unchecked(&[8; 32]).unwrap();
     let bytes = b"synthetic package".to_vec();
-    let msg = format!("Switchly-win-x64 0.2.0 {}", fingerprint(&bytes));
+    let next = format!(
+        "{}.0.0",
+        env!("CARGO_PKG_VERSION_MAJOR").parse::<u64>().unwrap() + 1
+    );
+    let msg = format!("Switchly-win-x64 {next} {}", fingerprint(&bytes));
     let signed = format!("{msg} {}", STANDARD.encode(key.sign(msg.as_bytes())));
-    let offer = Offer::verify("v0.2.0", &signed, key.public_key().as_ref())?;
+    let offer = Offer::verify(&format!("v{next}"), &signed, key.public_key().as_ref())?;
     let payload = offer.fetch(true, || Ok(bytes.clone()))?.unwrap();
     drop(offer.stage(&root, payload, Some(config))?);
     assert_eq!(
-        fs::read(root.join("packages/Switchly-0.2.0-full.nupkg"))?,
+        fs::read(root.join(format!("packages/Switchly-{next}-full.nupkg")))?,
         bytes
     );
     assert_eq!(fs::read(manifest)?, xml);

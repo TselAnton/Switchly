@@ -62,6 +62,10 @@
 
 [История изменений](CHANGELOG.md) · [Работа с ветками и pull request](CONTRIBUTING.md) · [Выпуск и подпись обновлений](wiki/updates.md)
 
+## Полная локальная сборка
+
+Из корня проекта в PowerShell 7 выполните `./scripts/build-local.ps1`. Для первой подготовки двух гостевых Windows см. [требования стенда](wiki/pair-lab.md#полная-локальная-сборка). Скрипт запускает тесты, собирает установщик и проверяет именно его в изолированных ВМ. Результат находится в новом каталоге `dist/local-*`. Подпись и публикация выполняются отдельно.
+
 ## Тестовые сборки из develop
 
 Откройте [запуски GitHub Actions для develop](https://github.com/TselAnton/Switchly/actions?query=branch%3Adevelop+event%3Apush), выберите успешный **SwitchlyDev installer** для нужного коммита и в разделе **Artifacts** скачайте SwitchlyDev-win-x64. Для скачивания войдите в GitHub. Архив доступен 14 дней. Внутри находятся установщик, версия и коммит в BUILD.txt и контрольная сумма в SHA256SUMS.txt.

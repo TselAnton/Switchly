@@ -10,6 +10,26 @@ from scenarios import permissions, wait_for, verify_codes
 
 
 class LabTests(unittest.TestCase):
+    def test_full_gate_checks_modes_before_installing_the_candidate(self):
+        import run
+        import json
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            report = path / "result.json"
+            with patch.object(run, "report_path", return_value=report), \
+                 patch.object(run, "digest", side_effect=lambda file: file.name), \
+                 patch.object(run, "LAB", path), patch.object(run, "install_base"), \
+                 patch.object(run, "graphics_runtime"), patch.object(run, "ports"), \
+                 patch.object(run, "media") as media, patch.object(run, "machine") as vm, \
+                 patch.object(run, "Node", side_effect=lambda n, *_: SimpleNamespace(node=n)), patch.object(run, "pair"), \
+                 patch.object(run, "config_probe", return_value="mismatch"):
+                vm.return_value.__enter__.return_value = (None,) * 4
+                with self.assertRaisesRegex(AssertionError, "Guest driver"):
+                    run.run(True, setup=True, graphics=True, displays=True, package_dir=path)
+                self.assertEqual(media.call_args.args[-1], path)
+                self.assertEqual(json.loads(report.read_text())["status"], "failed")
+
     def test_slow_boot_budget_is_only_for_vm_greeting(self):
         from run import Node
         for qmp, expected in [(None,30),(object(),1800)]:
