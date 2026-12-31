@@ -62,6 +62,10 @@ impl Pointer {
     }
     /// Absolute Windows coordinates locally, deltas from the stationary anchor remotely.
     pub fn motion(&mut self, p: Point, drag: bool) -> Effect {
+        self.motion_if_free(p, drag, || true)
+    }
+    /// Consult the host only for a proposed handoff, before changing the recipient.
+    pub fn motion_if_free(&mut self, p: Point, drag: bool, free: impl FnOnce() -> bool) -> Effect {
         let remote = self.remote();
         let t = &self.tiles[self.current];
         let next = if remote {
@@ -88,6 +92,13 @@ impl Pointer {
             self.last_local = t.native.clamp(p)
         }
         let (i, point) = step(&self.tiles, self.current, next, drag);
+        // Keep the normal local edge handling: a proposed move can land on
+        // a Windows monitor excluded from the preset, requiring a warp.
+        let (i, point) = if !remote && self.tiles[i].peer != self.host && !free() {
+            (self.current, t.area.clamp(next))
+        } else {
+            (i, point)
+        };
 
         self.current = i;
         self.point = point;
@@ -110,13 +121,14 @@ impl Pointer {
     }
 }
 impl Pointer {
-    pub fn anchor(&self) -> Point {
-        let s = self
-            .tiles
+    fn origin(&self) -> &Tile {
+        self.tiles
             .iter()
             .find(|t| t.peer == self.host && t.native.contains(self.last_local))
             .expect("origin")
-            .native;
+    }
+    pub fn anchor(&self) -> Point {
+        let s = self.origin().native;
         (s.x + s.w / 2, s.y + s.h / 2)
     }
 }
@@ -126,7 +138,19 @@ impl Pointer {
     }
     pub fn reconfigure(&mut self, tiles: Vec<Tile>) -> bool {
         let (peer, id, p) = self.target();
-        let Some(mut next) = Self::new(&self.host, tiles, self.last_local) else {
+        // Windows can move the origin display while the client still owns input.
+        // Preserve the return pixel on that display, even if another now covers it.
+        let origin = self.origin();
+        let home = tiles
+            .iter()
+            .find(|t| t.peer == self.host && t.id == origin.id)
+            .map_or(self.last_local, |t| {
+                t.native.clamp((
+                    t.native.x + self.last_local.0 - origin.native.x,
+                    t.native.y + self.last_local.1 - origin.native.y,
+                ))
+            });
+        let Some(mut next) = Self::new(&self.host, tiles, home) else {
             return false;
         };
         let keep = if let Some((i, s)) = next

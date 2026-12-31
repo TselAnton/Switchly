@@ -58,6 +58,12 @@ mod hooks {
     }
     pub struct Playback;
     impl Playback {
+        pub fn participate(&mut self, _: bool) -> Result<()> {
+            Ok(())
+        }
+        pub fn displays_changed(&mut self) -> Result<()> {
+            Ok(())
+        }
         pub fn new(_: String, _: Recorder) -> Self {
             Self
         }

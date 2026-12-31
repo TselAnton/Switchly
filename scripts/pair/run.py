@@ -14,7 +14,7 @@ import threading
 import time
 
 from lab import ROOT, LAB, disk, media, vm_args, prepare, staging, check_space, digest, graphics_runtime
-from scenarios import window_drag, installed, pair, wait_for, require
+from scenarios import window_drag, installed, pair, wait_for, require, config_probe
 
 
 def serial_reader(conn):
@@ -71,7 +71,7 @@ class Node:
         self.read = read
         self.qmp = qmp
         # Two cold Windows boots can overlap on one mechanical disk.
-        require(read(900 if qmp else 30) == f"SWNODE {node}".encode(), "Wrong node")
+        require(read(1800 if qmp else 30) == f"SWNODE {node}".encode(), "Wrong node")
 
     def __call__(self, command="state"):
         self.send((command+"\n").encode())
@@ -96,6 +96,7 @@ class Node:
         other("center")
         if not disconnect:
             other("probe")
+            self("anchor_probe")
         key(True, "shift")
         time.sleep(.2)
         self("edge")
@@ -104,6 +105,8 @@ class Node:
             move(6)
         wait_for(lambda: other()["x"] < 350, 5)
         wait_for(lambda: other()["shift"], 4)
+        wait_for(lambda: other()["hover"], 4)
+        remote_visibility = self()["shown"], other()["shown"]
         key(True)
         wait_for(lambda: other()["f8"], 4)
         if disconnect:
@@ -113,6 +116,7 @@ class Node:
                 key(False)
                 key(False, "shift")
                 wait_for(lambda: not self()["peers"] and not self()["shift"] and not self()["f8"], 8)
+                wait_for(lambda: self()["shown"] and other()["shown"], 5)
                 key(True)
                 try:
                     wait_for(lambda: self()["f8"] and not other()["f8"], 4)
@@ -122,7 +126,6 @@ class Node:
                 self.qmp("set_link", {"name":"nic", "up":True})
             return
         key(False)
-        wait_for(lambda: other()["hover"], 4)
         self.event("btn", down=True, button="left")
         wait_for(lambda: other()["button"] and other()["shift"], 5)
         self.event("btn", down=False, button="left")
@@ -143,11 +146,13 @@ class Node:
             wait_for(lambda: not other()["shift"] and not other()["dot"], 4)
         for _ in range(12):
             move(-12)
+        return_visibility = self()["shown"], other()["shown"]
         key(True)
         try:
             wait_for(lambda: self()["f8"] and not other()["f8"], 4)
         finally:
             key(False)
+        return remote_visibility, return_visibility
 
 
 @contextmanager
@@ -287,7 +292,8 @@ def report_path(vm, graphics=False):
     return ROOT / "artifacts" / ("pair-vm.json" if vm else "pair-local.json")
 
 
-def run(vm, setup=False, graphics=False):
+def run(vm, setup=False, graphics=False, displays=False, package_dir=None):
+    package_dir = package_dir or ROOT / "dist"
     report = report_path(vm,graphics)
     data = begin_report(report,vm)
     data["graphics_diagnostic"]=graphics
@@ -307,7 +313,7 @@ def run(vm, setup=False, graphics=False):
         data["sha256"] = digest(ROOT / "target/release/examples" / exe)
         if setup:
             data["app_sha256"]=digest(ROOT / "target/release/switchly.exe")
-            data["installer_sha256"]=digest(ROOT / "dist/Switchly-win-Setup.exe")
+            data["installer_sha256"]=digest(package_dir / "Switchly-win-Setup.exe")
         record("running")
         with ExitStack() as stack:
             if vm:
@@ -318,7 +324,7 @@ def run(vm, setup=False, graphics=False):
                 network = ports()
                 guests = []
                 for n in (10,11):
-                    media(n, False, setup, runtime)
+                    media(n, False, setup, runtime, package_dir)
                     guests.append(stack.enter_context(machine(n,network)))
                 a, b = [Node(n, send, read, qmp) for n, (_,qmp,send,read) in zip((10,11),guests)]
             else:
@@ -326,6 +332,14 @@ def run(vm, setup=False, graphics=False):
                 (path / ".switchly-local").touch()
                 a, b = [stack.enter_context(local(n,path)) for n in (10,11)]
             pair(a,b,step,vm)
+            if displays:
+                step("check temporary Windows display API on unchanged guest mode")
+                data["ccd"] = {}
+                for node in (a, b):
+                    data["ccd"][node.node] = config_probe(node)
+                    record("running")
+                require(all(value == "verified" for value in data["ccd"].values()),
+                        "Guest driver did not verify the temporary mode")
             if setup:
                 step("install packaged release and restore window on each guest")
                 data["desktop"]={}
@@ -352,8 +366,15 @@ def run(vm, setup=False, graphics=False):
 
 if __name__=="__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["graphics","begin-graphics","setup","begin","prepare","local","vm","install10","install11"])
-    mode = parser.parse_args().mode
+    parser.add_argument("mode", choices=["full","graphics","begin-graphics","setup","begin","prepare","local","vm","displays","install10","install11"])
+    parser.add_argument("--package-dir", type=Path)
+    args = parser.parse_args()
+    mode = args.mode
+    if mode == "full":
+        run(True, setup=True, graphics=True, displays=True, package_dir=args.package_dir)
+        raise SystemExit(0)
+    if args.package_dir is not None:
+        parser.error("--package-dir requires full")
     if mode.startswith("begin"):
         begin_report(report_path(True,mode=="begin-graphics"),True)
     elif mode=="prepare":
@@ -361,4 +382,4 @@ if __name__=="__main__":
     elif mode.startswith("install"):
         install_base(int(mode[-2:]))
     else:
-        run(mode in ("vm","setup","graphics"), mode in ("setup","graphics"), mode=="graphics")
+        run(mode in ("vm","setup","graphics","displays"), mode in ("setup","graphics"), mode=="graphics", mode=="displays")

@@ -1,5 +1,63 @@
 use crate::display::*;
-pub fn effective(saved: &[Tile], keep: bool, find: impl Fn(&Tile) -> Option<Rect>) -> Vec<Tile> {
+use std::collections::BTreeSet;
+
+/// One present target. Only exclusions recorded by this session can be undone.
+#[derive(Clone, Copy)]
+pub struct Local<'a> {
+    pub id: &'a str,
+    pub active: bool,
+    pub primary: bool,
+    pub excluded: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Plan<'a> {
+    Refuse,
+    Unchanged,
+    Apply { primary: &'a str, ids: Vec<&'a str> },
+}
+
+/// Presence comes from the current poll. The caller supplies only this PC's selection.
+pub fn plan<'a>(screens: &[Local<'a>], selected: &[&str]) -> Plan<'a> {
+    let wanted: BTreeSet<_> = selected.iter().copied().collect();
+    if wanted.len() != selected.len() || wanted.contains("") {
+        return Plan::Refuse;
+    }
+    let mut seen = BTreeSet::new();
+    let mut current = BTreeSet::new();
+    let mut next = BTreeSet::new();
+    let mut primary = None;
+    for s in screens {
+        if s.id.is_empty() || !seen.insert(s.id) || (s.active && s.excluded) {
+            return Plan::Refuse;
+        }
+        if s.primary && (!s.active || primary.replace(s.id).is_some()) {
+            return Plan::Refuse;
+        }
+        if s.active {
+            current.insert(s.id);
+        }
+        if (s.active || s.excluded) && wanted.contains(s.id) {
+            next.insert(s.id);
+        }
+    }
+    let (Some(primary), Some(&first)) = (primary, next.first()) else {
+        return Plan::Refuse;
+    };
+    if next == current {
+        return Plan::Unchanged;
+    }
+    Plan::Apply {
+        primary: if next.contains(primary) {
+            primary
+        } else {
+            first
+        },
+        ids: next.into_iter().collect(),
+    }
+}
+
+pub fn effective(saved: &[Tile], find: impl Fn(&Tile) -> Option<Rect>) -> Vec<Tile> {
     let mut list: Vec<_> = saved
         .iter()
         .filter_map(|s| {
@@ -15,8 +73,7 @@ pub fn effective(saved: &[Tile], keep: bool, find: impl Fn(&Tile) -> Option<Rect
             })
         })
         .collect();
-    if !list.iter().any(|t| t.peer == "local") || (!keep && !list.iter().any(|t| t.peer != "local"))
-    {
+    if !list.iter().any(|t| t.peer == "local") || !list.iter().any(|t| t.peer != "local") {
         return vec![];
     }
     join(&mut list);

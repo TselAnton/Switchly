@@ -29,6 +29,143 @@ def wait_for(predicate, timeout=25):
     raise TimeoutError("Condition did not become true in time")
 
 
+def config_probe(guest):
+    value = guest("config").get("ccd")
+    require(value in ("verified","inventory","validate","apply","mismatch"), "Invalid display probe result")
+    return value
+
+
+def picker_baseline(host):
+    """Single-display control. Only categorical results cross the serial port."""
+    def expect(command, expected, managed=True):
+        def complete(state):
+            require(state["managed"] == managed, f"Unexpected route at {command}")
+            if state["picker"] == "pending":
+                return False
+            require(state["picker"] == expected, f"Picker failed at {command}")
+            return True
+        if not complete(host(command)):
+            wait_for(lambda: complete(host()))
+    expect("pick", "primary", managed=False)
+    expect("layout", "primary")
+    expect("pick_cancel", "cancelled")
+    expect("pick", "primary")
+    expect("pick_ok", "accepted")
+
+
+def game_capture(host, client, mode):
+    """Turn against the seam while the foreground window owns the mouse."""
+    host("center")
+    host("game " + mode)
+    try:
+        wait_for(lambda: host()["game"]["active"], 5)
+        wait_for(lambda: host()["shown"] == (mode == "clip"), 5)
+        initial = client()
+        require(not initial["shown"], "Client already active before game")
+        for _ in range(6):
+            host.event("rel", axis="x", value=6)
+            time.sleep(.08)
+        key = {"type": "qcode", "data": "f8"}
+        host.event("key", key=key, down=True)
+        host.event("btn", button="left", down=True)
+        try:
+            wait_for(lambda: (host()["button"] or client()["button"]), 4)
+            local, remote = host(), client()
+            require(not any(remote[k] for k in ("shown", "button", "f8"))
+                    and all(remote[k] == initial[k] for k in ("x", "y")),
+                    f"Game leaked to client (raw turn={local['game']['turn']}, "
+                    f"remote button={remote['button']}, remote key={remote['f8']})")
+            require(local["managed"] and local["f8"] and local["button"], "Lost local controls")
+            def received():
+                game = host()["game"]
+                return game["active"] and game["turn"] and game["click"] and game["key"]
+            wait_for(received, 4)
+        finally:
+            host.event("btn", button="left", down=False)
+            host.event("key", key=key, down=False)
+        wait_for(lambda: not any(p()[k] for p in (host, client) for k in ("f8", "button")), 4)
+    finally:
+        host("menu")
+    wait_for(lambda: not host()["game"]["active"] and host()["shown"], 5)
+
+
+def repeat_entry(host, client):
+    """Click the edit control immediately on re-entry at its parked edge pixel."""
+    def edge(shown):
+        state = client()
+        return state["shown"] == shown and (state["x"], state["y"]) == (0, 220)
+
+    # Leave from the entry pixel itself. A longer traversal can skip x=0.
+    host("edge")
+    host.event("rel", axis="x", value=6)
+    wait_for(lambda: edge(True) and not host()["shown"], 5)
+    host.event("rel", axis="x", value=-12)
+    wait_for(lambda: edge(False) and host()["shown"], 5)
+    client("reset_click")
+    host("edge")
+    host.event("rel", axis="x", value=6)
+    host.event("btn", down=True, button="left")
+    try:
+        wait_for(lambda: client()["clicked"] and client()["button"] and edge(True), 4)
+    finally:
+        host.event("btn", down=False, button="left")
+    wait_for(lambda: not client()["button"], 4)
+    for _ in range(4):
+        host.event("rel", axis="x", value=-12)
+        time.sleep(.08)
+    wait_for(lambda: host()["shown"] and not client()["shown"], 5)
+    # A separate physical movement on the idle guest must remain available.
+    client.event("rel", axis="x", value=12)
+    wait_for(lambda: client()["shown"], 4)
+
+
+def displaced_pointer(host, client):
+    """Keep the client selected while a preset and Windows move the host cursor."""
+    def move(axis, delta):
+        host.event("rel", axis=axis, value=delta)
+        time.sleep(.08)
+
+    client("center")
+    host("edge")
+    for _ in range(5):
+        move("x", 6)
+    wait_for(lambda: 0 < client()["x"] < 200, 5)
+    host("layout left")
+    time.sleep(.25)
+    # Simulate Windows relocating the hidden host cursor after the route update.
+    shift = {"type":"qcode", "data":"shift"}
+    host.event("key", key=shift, down=True)
+    try:
+        wait_for(lambda: client()["shift"], 4)
+        require(host("displace")["x"] == 0, "Host cursor did not move to the left edge")
+        for _ in range(6):
+            move("x", -12)
+    finally:
+        host.event("key", key=shift, down=False)
+    wait_for(lambda: not client()["shift"] and not host()["shift"], 4)
+    wait_for(lambda: client()["x"] == 0, 5)
+    y = client()["y"]
+    move("y", 12)
+    wait_for(lambda: client()["y"] > y, 5)
+    for _ in range(3):
+        move("x", 6)
+    try:
+        wait_for(lambda: client()["x"] > 0, 5)
+    except TimeoutError as error:
+        raise AssertionError("Remote pointer stuck on the left edge after preset change") from error
+    host("layout")
+    time.sleep(.25)
+    for _ in range(10):
+        move("x", -12)
+    key = {"type":"qcode", "data":"f8"}
+    host.event("key", key=key, down=True)
+    try:
+        wait_for(lambda: host()["f8"] and not client()["f8"], 4)
+    finally:
+        host.event("key", key=key, down=False)
+    wait_for(lambda: not host()["f8"], 4)
+
+
 def pair(a, b, report, vm):
     def step(label):
         report(label)
@@ -108,12 +245,21 @@ def pair(a, b, report, vm):
     step("no preset prevents transfers")
     check_policy(False, False)
     if vm:
+        # Cold guests can start with no cursor until their first mouse event.
+        for node in (a, b):
+            node("center")
+            node.event("rel", axis="x", value=6)
+        wait_for(lambda: a()["shown"] and b()["shown"], 5)
         a("text 1")
         b("text 2")
         time.sleep(.6)
         require(a()["content"] == 1 and b()["content"] == 2, "Clipboard leaked")
-    step("activate layout without copying previous data")
-    a("layout")
+    step("activate layout without copying previous data" +
+         (" and check Windows 10 folder picker before and after" if vm else ""))
+    if vm:
+        picker_baseline(a)
+    else:
+        a("layout")
     check_policy(True, True)
     require(a()["managed"], "Capture did not start")
     if vm:
@@ -168,9 +314,24 @@ def pair(a, b, report, vm):
             a(item)
             time.sleep(.75)
             require(old["content"] == 80 and unchanged(old,b()), "File or directory drop forwarded")
+        for mode in ("hidden", "clip"):
+            step(f"game keeps raw motion, click and key on host ({mode})")
+            game_capture(a, b, mode)
         step("real pointer crosses edge, remote key and button, return")
-        a.cross(b)
+        a("center")
+        a.event("rel", axis="x", value=6)
+        wait_for(lambda: a()["shown"], 5)
+        initial = a()["shown"], b()["shown"]
+        remote, returned = a.cross(b)
         wait_for(lambda: a()["returned"] and b()["left"])
+        step("one visible pointer on activation, over edit controls and after return")
+        observed = initial, remote, returned
+        require(observed == ((True, False), (False, True), (True, False)),
+                f"Cursor visibility (host, client) before, during and after crossing: {observed}")
+        step("first click at the parked pixel and independent client motion")
+        repeat_entry(a, b)
+        step("remote pointer escapes left edge after preset change and host cursor relocation")
+        displaced_pointer(a, b)
         step("abrupt network loss with held key and reconnect")
         a.cross(b, disconnect=True)
         reconnect()
@@ -180,12 +341,14 @@ def pair(a, b, report, vm):
         a.event("key", key={"type":"qcode", "data":"pause"}, down=True)
         a.event("key", key={"type":"qcode", "data":"pause"}, down=False)
         wait_for(lambda: split() and not a()["managed"] and not a()["running"])
+        wait_for(lambda: a()["shown"] and b()["shown"], 5)
         a("start")
         reconnect()
     step("exclude peer from active layout")
     a("clear")
     check_policy(False, False)
     if vm:
+        wait_for(lambda: a()["shown"] and b()["shown"], 5)
         b("text 82")
         time.sleep(.55)
         require(a()["content"] != 82, "Inactive peer wrote clipboard")
@@ -235,17 +398,29 @@ def pair(a, b, report, vm):
     require(b()["trusted"] == 0, "Trust not revoked")
     b("start")
     accept()
-    step("swap roles, reconnect and transfer")
+    step("swap roles, reconnect and transfer" +
+         (" and check Windows 11 folder picker before and after activation" if vm else ""))
     for p in (a, b):
         p("stop")
     b("host")
     a("client")
     reconnect()
-    b("layout")
+    if vm:
+        picker_baseline(b)
+        wait_for(lambda: b()["shown"] and not a()["shown"], 5)
+    else:
+        b("layout")
     check_policy(True, True)
     if vm:
         b("text 90")
         wait_for(lambda: a()["content"] == 90)
+        for mode in ("hidden", "clip"):
+            step(f"Windows 11 host keeps game controls and releases the edge ({mode})")
+            game_capture(b, a, mode)
+            b.event("rel", axis="x", value=6)
+            wait_for(lambda: a()["shown"] and not b()["shown"], 5)
+            b.event("rel", axis="x", value=-12)
+            wait_for(lambda: b()["shown"] and not a()["shown"], 5)
     step("revoke on host and re-pair after restart")
     b("revoke")
     wait_for(split)

@@ -401,12 +401,6 @@ aside select{flex-shrink:0}
 .toast07 .action{height:37px;flex:auto;padding:0 10px;font-size:14px}
 /* Выбор экранов */
 aside{padding:17px 17px 9px;width:316px}
-.rule08{display:flex;position:relative;align-items:center;gap:4px;margin:9px 0 7px;padding-bottom:12px;border-bottom:1px solid var(--line)}
-.rule08 label{padding:0;margin:0;border:0;color:#c4c7d4;font-size:13px;font-weight:500}
-#rule{width:155px;padding:0 25px 1px 10px;height:32px;margin:0 0 0 auto;font-size:13px;background-position:right 8px center}
-#ruleInfo{width:21px;height:24px;display:grid;place-items:center;color:var(--dim);border-radius:5px}
-#help08{display:none;position:absolute;padding:13px 15px;border:1px solid #4c505e;background:#30333f;z-index:8;left:0;top:35px;right:0;box-shadow:0 12px 24px #05050a90;border-radius:10px;color:#edeef7;font-size:13px;line-height:1.5}
-#ruleInfo:hover+#help08,#ruleInfo[aria-expanded=true]+#help08{display:block}
 .machineList{margin:0 -10px 0 -3px;padding:0 4px 1px 0}
 .machineList.scrolled{mask-image:linear-gradient(transparent,black 11px)}
 .machineList.more{mask-image:linear-gradient(black calc(100% - 16px),transparent)}
@@ -756,7 +750,7 @@ function fromDisk(p){
  const id=screen(k,{id:t.id,number:p.numbers?.[n]||t.number,rect:t.native},false)
  at[id]=[t.area.x/8,t.area.y/8]
  }
- return {id:p.id,name:p.name,at,keep:p.keep,icon:'layout',hostFirst:true}
+ return {id:p.id,name:p.name,at,icon:'layout',hostFirst:true}
 }
 function persist(list,selection,keys,success){
  if(pending)return
@@ -768,7 +762,7 @@ function persist(list,selection,keys,success){
  const d=screens[id],r=d.rect
  return {peer:machines[id[0]].id,id:d.id,number:Number(id.slice(1)),native:r,area:{...r,x:Math.round(x*8),y:Math.round(y*8)}}
  })
- return {id:p.id,name:p.name,keep:p.keep,tiles,numbers:tiles.map(t=>t.number),keys:keys[n]||[],order:byPreset(p).filter(k=>included(k,p.at)).map(k=>machines[k].id)}
+ return {id:p.id,name:p.name,tiles,numbers:tiles.map(t=>t.number),keys:keys[n]||[],order:byPreset(p).filter(k=>included(k,p.at)).map(k=>machines[k].id)}
  })
  pending=()=>{rawPresets=new Map(rows.map(p=>[p.id,p]));success()}
  send('book',{active:list[selection]?.id||null,presets:rows})
@@ -798,7 +792,7 @@ window.syncState=s=>{
  for(const d of p.screens)screen(k,d,true)
  }
  if(initial){
- rawPresets=new Map(s.book.presets.map(p=>[p.id,p]));presets=s.book.presets.map(fromDisk)
+ rawPresets=new Map(s.book.presets.map(({keep,...p})=>[p.id,p]));presets=s.book.presets.map(fromDisk)
  combos=s.book.presets.map(p=>p.keys)
  drafts=structuredClone(presets);histories=presets.map(()=>[])
  letterOrders=presets.map((p,n)=>{
@@ -807,7 +801,7 @@ window.syncState=s=>{
  })
  }else for(const order of letterOrders)for(const k of clients)if(!order.includes(k))order.push(k)
  active=presets.findIndex(p=>p.id===s.book.active)
- hostOnly={name:'Экраны хоста',at:Object.fromEntries(machineScreens('l').filter(id=>screens[id].live).map(id=>[id,sourcePositions.l[id]])),keep:false,hostFirst:true}
+ hostOnly={name:'Экраны хоста',at:Object.fromEntries(machineScreens('l').filter(id=>screens[id].live).map(id=>[id,sourcePositions.l[id]])),hostFirst:true}
  if(s.status!==last?.status||s.logFailure!==last?.logFailure)notice(s.status)
  if(!drag){
  const input=document.activeElement, focus=input?.id, pos=input?.selectionStart
@@ -955,13 +949,11 @@ function showNameProblem(){
 }
 const ids=()=>Object.keys(data().at)
 const naming=id=>screenCode(id)+' · '+owner(id)+(vertical(id)?' · Вертикальный':'')
-const enabled=()=>Object.keys(currentPreset().at).some(id=>!local(id)&&screens[id]?.live)&&Object.keys(currentPreset().at).some(id=>local(id)&&screens[id]?.live)
-const windowsMode=()=>currentPreset().keep&&Object.keys(currentPreset().at).some(id=>local(id)&&screens[id]?.live)?'Только экраны пресета':'Все экраны хоста'
 const action=(id,icon,title,disabled=false,extra='')=>`<button type="button" class="ic ${extra}" id="${id}" title="${title}" aria-label="${title}" ${disabled?'disabled':''}>${i(icon,19)}</button>`
 const choose=(id,index,label)=>`<select id="${id}" aria-label="${label}" title="${label}">${(id==='editPreset'?drafts:presets).map((p,k)=>`<option value="${k}" ${k===index?'selected':''}>${esc(p.name||'Без названия')}${id==='editPreset'&&dirty(k)&&k!==index?' •':''}</option>`).join('')}</select>`
 function toolbar(){
  if(!editing&&active<0)return `<div class="tool"><h2>Экраны хоста</h2><div class="grow"></div>${drafts.length?button('allPresets','К пресетам','screens'):button('create','Создать пресет','plus','start')}</div>`
- if(!editing)return `<div class="tool"><h2>Пресеты</h2>${presets.length<=3&&presets.reduce((n,p)=>n+p.name.length,0)<=24?`<div class="seg">${presets.map((p,k)=>`<button data-preset="${k}" class="${k===active?'on':''}" aria-pressed="${k===active}">${i(p.icon,17)}${esc(p.name)}</button>`).join('')}</div>`:choose('homePreset',active,'Выбрать пресет')}<div class="grow"></div>${running&&!enabled()?`<div class="row warn">${i('broken',16)}${windowsMode()}</div>`:''}<button class="action" id="edit">${i('edit',16)}Все пресеты</button></div>`
+ if(!editing)return `<div class="tool"><h2>Пресеты</h2>${presets.length<=3&&presets.reduce((n,p)=>n+p.name.length,0)<=24?`<div class="seg">${presets.map((p,k)=>`<button data-preset="${k}" class="${k===active?'on':''}" aria-pressed="${k===active}">${i(p.icon,17)}${esc(p.name)}</button>`).join('')}</div>`:choose('homePreset',active,'Выбрать пресет')}<div class="grow"></div><button class="action" id="edit">${i('edit',16)}Все пресеты</button></div>`
  return `<div class="tool"><button class="ic back" id="back" aria-label="К списку пресетов" title="К списку пресетов">${i('right',19)}</button><h2>Редактор</h2>
  <div class="name10"><input type="text" aria-label="Имя пресета" title="Изменить имя пресета" id="presetName" aria-describedby="nameProblem" value="${esc(editorName())}" placeholder="Имя пресета" autocomplete="off" spellcheck="false"><span>${i('down',16)}${choose('editPreset',edit,'Редактируемый пресет')}</span><div id="nameProblem" role="alert" hidden>${i("info",16)}<span></span></div></div>
  <span class="grow"></span>${saved?'<span class="edNote" role="status">Сохранено</span>':''}
@@ -1001,10 +993,6 @@ function inspector(){
   <div class="screenItems" id="list-${k}" ${open?'':'hidden'}>${machineScreens(k).map(item).join('')}</div></div>`
  }
  return `<aside><div class="row"><h2>Экраны пресета</h2><span class="grow"></span><span class="meta" title="Выбрано из всех известных экранов">${ids().length} из ${total()}</span></div>
- <div class="rule08"><label for="rule">Без клиентов</label>
- <button id="ruleInfo" aria-label="Когда действует настройка" aria-describedby="help08" aria-expanded="false">${i('info',15)}</button>
- <span role="tooltip" id="help08">Когда ни один экран клиента не активен, выберите, где может двигаться курсор на этом компьютере.</span>
- <select id="rule" aria-describedby="help08"><option value="0">Все экраны</option><option value="1" ${data().keep?'selected':''}>Только из пресета</option></select></div>
  <div class="machineList">${deviceOrder().filter(k=>sides().includes(k)).map(section).join('')}</div></aside>`
 }
 
@@ -1312,7 +1300,6 @@ function identify(on){
  $('#stage')?.classList.toggle('identifying',on)
  $('#identify')?.setAttribute('aria-pressed',String(on))
  if(!on||!$('#stage'))return
- $('#ruleInfo')?.setAttribute('aria-expanded','false')
  send('identify',Object.entries(screens).filter(([,d])=>d.live).map(([id,d])=>[machines[id[0]].id,d.id,screenCode(id)]));identifyTimer=setTimeout(()=>identify(false),6000)
 }
 
@@ -1397,10 +1384,7 @@ function bindStage(){
   list.onscroll()
 
  })
- $('#ruleInfo').onclick=e=>{const b=e.currentTarget;b.setAttribute('aria-expanded',String(b.getAttribute('aria-expanded')!=='true'))}
- $('#ruleInfo').onblur=()=>$('#ruleInfo')?.setAttribute('aria-expanded','false')
  $('#identify').onclick=()=>identify(!s.classList.contains('identifying'))
- $('#rule').onchange=e=>change(d=>d.keep=e.target.value==='1')
  $('#undo').onclick=undo
  $('#apply').onclick=saveLayout
  $('#editPreset').onchange=e=>openEditor(+e.target.value)
@@ -1489,7 +1473,7 @@ function initialLayout(coarse){
 function createPreset(coarse=false){
  let name='Новый пресет',suffix=2
  while(problem(name,-1))name='Новый пресет '+suffix++
- const next={id:crypto.getRandomValues(new Uint32Array(4)).join('-'),name,at:initialLayout(coarse),icon:'layout',keep:false,hostFirst:true}
+ const next={id:crypto.getRandomValues(new Uint32Array(4)).join('-'),name,at:initialLayout(coarse),icon:'layout',hostFirst:true}
  const k=drafts.push(next)-1
 
  histories.push([])

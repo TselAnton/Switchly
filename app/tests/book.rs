@@ -1,4 +1,26 @@
 use switchly::book::*;
+
+#[test]
+fn upgrade_discards_only_legacy_keep_and_preserves_selection_and_order() {
+    use serde_json::json;
+    let rect = json!({"x":-1080,"y":0,"w":1080,"h":1920});
+    let old = |id: &str, key: &str, keep: bool| {
+        json!({
+            "id":id,"name":id, "keep":keep,"keys":["Ctrl",key],"numbers":[2],"order":["local"],
+            "tiles":[{"id":"screen","peer":"local","native":rect,"area":rect}]
+        })
+    };
+    let mut data =
+        json!({"active":"Игры","presets":[old("Работа","1",true),old("Игры","2",false)]});
+    let book: Book = serde_json::from_value(data.clone()).unwrap();
+    book.validate().unwrap();
+    for p in data["presets"].as_array_mut().unwrap() {
+        p.as_object_mut().unwrap().remove("keep");
+    }
+    assert_eq!(serde_json::to_value(&book).unwrap(), data);
+    let again: Book = serde_json::from_value(data).unwrap();
+    assert_eq!(again.current().unwrap().name, "Игры");
+}
 #[test]
 fn builtin_not_persisted_as_selection() {
     let mut b = Book::default();

@@ -160,7 +160,7 @@ def graphics_runtime():
     return {key:LAB/path for key,(path,_) in files.items()}
 
 
-def media(n, install, setup=False, graphics=None):
+def media(n, install, setup=False, graphics=None, package_dir=None):
     sys.path.insert(0, str(LAB / "lib"))
     import pycdlib
     iso = pycdlib.PyCdlib()
@@ -177,7 +177,7 @@ def media(n, install, setup=False, graphics=None):
         iso.add_file(str(ROOT / "target/release/examples/pair_lab.exe"),
                      iso_path="/PROBE.EXE;1", joliet_path="/probe.exe")
         if setup:
-            iso.add_file(str(ROOT / "dist/Switchly-win-Setup.exe"),
+            iso.add_file(str((package_dir or ROOT / "dist") / "Switchly-win-Setup.exe"),
                          iso_path="/SWSETUP.EXE;1", joliet_path="/SWSETUP.EXE")
         for name,path in (graphics or {}).items():
             iso.add_file(str(path),iso_path=f"/{name};1",joliet_path=f"/{name}")
