@@ -19,6 +19,17 @@ struct Permission {
     mode: u8,
     active: bool,
     revision: u32,
+    activation: u32,
+}
+impl Permission {
+    fn update(&mut self, mode: u8, active: bool, revision: u32) {
+        if active && !self.active {
+            self.activation = revision;
+        }
+        self.mode = mode;
+        self.active = active;
+        self.revision = revision;
+    }
 }
 #[derive(Default, Clone)]
 pub struct Channel(Arc<Mutex<(Permission, Permission, u32)>>);
@@ -29,10 +40,8 @@ impl Channel {
         if (p.mode, p.active) == (mode, active) && p.revision > 0 {
             return None;
         }
-        p.revision += 1;
-        p.mode = mode;
-        p.active = active;
-        let revision = p.revision;
+        let revision = p.revision + 1;
+        p.update(mode, active, revision);
         pair.2 = sequence();
         Some(Packet::Policy {
             mode,
@@ -44,19 +53,29 @@ impl Channel {
         let mut pair = self.0.lock().unwrap();
         ensure!(revision > pair.1.revision && mode <= 3);
         pair.2 = sequence();
-        pair.1 = Permission {
-            mode,
-            active,
-            revision,
-        };
+        pair.1.update(mode, active, revision);
         Ok(())
     }
+    pub fn remote_activation(&self) -> Option<u32> {
+        let p = self.0.lock().unwrap().1;
+        p.active.then_some(p.activation)
+    }
+    pub fn allows_input(&self, activation: u32) -> bool {
+        let pair = self.0.lock().unwrap();
+        pair.0.active && pair.0.activation == activation
+    }
     pub fn state(&self) -> (u64, Direction) {
-        let (a, b, _) = *self.0.lock().unwrap();
+        Self::snapshot(*self.0.lock().unwrap())
+    }
+    fn snapshot((a, b, _): (Permission, Permission, u32)) -> (u64, Direction) {
         (
             (a.revision as u64) << 32 | b.revision as u64,
             effective(a.mode, b.mode, a.active && b.active),
         )
+    }
+    fn can_receive(&self, expected: u64) -> bool {
+        let (generation, d) = self.state();
+        generation == expected && d.receive
     }
 }
 struct Content {
@@ -96,9 +115,14 @@ fn get(seq: u32) -> Option<Content> {
     (seq == sequence() && valid(data.w, data.h, &data.body)).then_some(data)
 }
 fn put(content: Content, channel: Channel, expected: u64, conn: Connection) -> Result<()> {
+    if !channel.can_receive(expected) {
+        return Ok(());
+    }
     let mut written = WRITTEN.lock().unwrap();
     let mut cb = Clipboard::new()?;
-    let (generation, d) = channel.state();
+    // Serialize the final check and write with revocation, after opening the clipboard.
+    let grant = channel.0.lock().unwrap();
+    let (generation, d) = Channel::snapshot(*grant);
     if generation != expected || !d.receive || conn.close_reason().is_some() {
         return Ok(());
     }
@@ -112,6 +136,7 @@ fn put(content: Content, channel: Channel, expected: u64, conn: Connection) -> R
         })?
     }
     *written = sequence();
+    drop(grant);
     Ok(())
 }
 async fn transfer(
@@ -221,6 +246,66 @@ pub async fn run(conn: &Connection, channel: &Channel) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pause_invalidates_transfers_and_sets_a_new_baseline_for_both_peers() {
+        let host = Channel::default();
+        let client = Channel::default();
+        let sync = |source: &Channel, target: &Channel, active| {
+            let Some(Packet::Policy {
+                mode,
+                active,
+                revision,
+            }) = source.set(0, active)
+            else {
+                panic!()
+            };
+            target.receive(mode, active, revision).unwrap();
+        };
+        sync(&host, &client, true);
+        sync(&client, &host, true);
+        let before = host.state().0;
+        sync(&host, &client, false);
+        assert!(host.set(0, false).is_none());
+        for channel in [&host, &client] {
+            assert_eq!(channel.state().1, Direction::default());
+        }
+        sync(&host, &client, true);
+        assert!(!host.can_receive(before));
+        assert!(!client.can_receive(before.rotate_left(32)));
+        for channel in [&host, &client] {
+            let generation = channel.state().0;
+            assert!(channel.can_receive(generation));
+            let mut watch = Watch::default();
+            watch.begin(generation, 10);
+            assert!(!watch.changed(generation, 10));
+            assert!(watch.changed(generation, 11));
+        }
+    }
+
+    #[test]
+    fn fast_client_pause_invalidates_old_frames_even_if_host_missed_inactive_state() {
+        let client = Channel::default();
+        let host = Channel::default();
+        let sync = |mode, active| {
+            let Some(Packet::Policy { revision, .. }) = client.set(mode, active) else {
+                panic!()
+            };
+            host.receive(mode, active, revision).unwrap();
+        };
+        assert!(!client.allows_input(0));
+        sync(0, true);
+        let old = host.remote_activation().unwrap();
+        sync(3, true);
+        assert_eq!(host.remote_activation(), Some(old));
+        assert!(client.allows_input(old));
+        sync(3, false);
+        assert!(!client.allows_input(old));
+        assert!(host.remote_activation().is_none());
+        sync(3, true);
+        assert!(!client.allows_input(old));
+        assert!(client.allows_input(host.remote_activation().unwrap()));
+    }
+
     #[test]
     fn grants_require_current_revisions() {
         let c = Channel::default();

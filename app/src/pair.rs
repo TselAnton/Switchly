@@ -27,12 +27,13 @@ pub struct Side<'a> {
     pub trusted: &'a (dyn Fn(&str) -> bool + Sync),
 }
 pub struct Session {
+    pub display_session: [u8; 16],
     pub id: String,
     pub name: String,
     pub send: SendStream,
     pub recv: RecvStream,
 }
-const VERSION: u16 = 1;
+const VERSION: u16 = 3;
 pub async fn authenticate_for<F: Future<Output = bool>>(
     deadline: Duration,
     conn: &Connection,
@@ -50,7 +51,10 @@ pub async fn authenticate_for<F: Future<Output = bool>>(
         };
         write(&mut send, &(VERSION, side.me.prove(&b, host, side.name)?)).await?;
         let (v, proof): (u16, Proof) = read(&mut recv).await?;
-        ensure!(v == VERSION, "Несовместимая версия протокола");
+        ensure!(
+            v == VERSION,
+            "Несовместимая версия протокола. Обновите Switchly на обоих ПК"
+        );
         let peer = proof.verify(&b, !host)?;
         ensure!(
             peer != me && side.expected.is_none_or(|pin| pin == peer),
@@ -90,7 +94,16 @@ pub async fn authenticate_for<F: Future<Output = bool>>(
     if known {
         ensure!((side.trusted)(&peer), "Доверие отозвано");
     }
+    // Separate public session label, independent of pairing proofs and verification codes.
+    let mut display_session = [0; 16];
+    conn.export_keying_material(
+        &mut display_session,
+        b"EXPORTER-Switchly-Display-Session",
+        b"",
+    )
+    .map_err(|_| anyhow::anyhow!("Не удалось определить сеанс дисплеев"))?;
     Ok(Session {
+        display_session,
         id: peer,
         name: proof.name,
         send,

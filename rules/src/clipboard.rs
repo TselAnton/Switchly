@@ -15,8 +15,13 @@ pub struct Watch {
 }
 impl Watch {
     pub fn changed(&mut self, generation: u64, seq: u32) -> bool {
+        // Zero means Windows cannot report a sequence. Keep the last known
+        // number and never send the first readable snapshot of a new grant.
+        if seq == 0 {
+            return false;
+        }
         let last = self.last.replace((generation, seq));
-        last.is_some_and(|(g, n)| n != seq && g == generation)
+        last.is_some_and(|(g, n)| n != 0 && n != seq && g == generation)
     }
     pub fn applied(&mut self, seq: u32) {
         if let Some(last) = &mut self.last {

@@ -2,6 +2,12 @@ use std::ptr::{null, null_mut};
 use switchly_rules::display::{Display, Rect};
 use windows_sys::Win32::{Foundation::RECT, Graphics::Gdi::*, UI::HiDpi::*};
 
+mod inventory;
+pub mod owner;
+mod scheme;
+pub use inventory::{Active, Inventory, Presence, inventory};
+pub use scheme::guest_probe;
+
 pub fn enumerate() -> Vec<Display> {
     let mut out = Vec::<Display>::new();
     // The callback runs synchronously on this thread. Restore its previous DPI context.

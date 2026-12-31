@@ -41,6 +41,7 @@ impl Startup {
     }
 }
 pub mod layout;
+pub mod recovery;
 impl Startup {
     pub fn capture_ended(&mut self, emergency: bool) {
         self.route = Route::Windows;

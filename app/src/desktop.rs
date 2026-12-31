@@ -91,6 +91,9 @@ impl Desktop {
         let (tx, events) = crossbeam_channel::bounded(128);
         let ctx = cc.egui_ctx.clone();
         let mut service = Service::new(store.clone())?;
+        if !crate::smoke() {
+            service.enable_displays(switchly::display_control::Worker::native()?);
+        }
         trace("opening");
         let book: Book = store.load("presets.json")?;
         book.validate()?;
@@ -153,13 +156,13 @@ impl Desktop {
         let peers = s
             .peers
             .iter()
-            .map(|(id, p)| {let (epoch,d)=p.clip.state();json!({"id":id,"name":p.name,"screens":p.screens,"mode":match (d.send,d.receive){(true,true)=>0,(true,false)=>1,(false,true)=>2,_=>3},"granted":epoch!=0 && (d.send||d.receive)})})
+            .map(|(id, p)| {let (epoch,d)=p.clip.state();json!({"id":id,"name":p.name,"screens":p.available,"activeScreens":p.screens,"mode":match (d.send,d.receive){(true,true)=>0,(true,false)=>1,(false,true)=>2,_=>3},"granted":epoch!=0 && (d.send||d.receive)})})
             .collect::<Vec<_>>();
         let request = s
             .requests
             .front()
             .map(|r| json!({"name":r.name,"code":r.code,"waiting":r.waiting()}));
-        json!({"logFailure":self.log_failure,"offer":self.updates.offer.as_ref().map(|v|&v.version),"version":switchly::channel::version(),"develop":switchly::channel::DEVELOP,"settings":s.settings,"book":self.book,"hosts":hosts,"local":s.local,"running":s.state.role.is_some(),"peers":peers,"trust":s.trust.peers,"request":request,"status":s.status})
+        json!({"logFailure":self.log_failure,"offer":self.updates.offer.as_ref().map(|v|&v.version),"version":switchly::channel::version(),"develop":switchly::channel::DEVELOP,"settings":s.settings,"book":self.book,"hosts":hosts,"local":s.available(),"activeLocal":s.local,"running":s.state.role.is_some(),"peers":peers,"trust":s.trust.peers,"request":request,"status":s.status})
     }
     fn command(&mut self, ctx: &egui::Context, cmd: Command) -> Result<()> {
         if crate::smoke() {
@@ -348,7 +351,7 @@ impl Desktop {
                     self.updates.offer = offer;
                 }
                 Ok(Outcome::Ready(update)) => {
-                    self.service.stop();
+                    self.service.stop_before_update();
                     update.restart()?;
                     self.exit = true;
                     ctx.send_viewport_cmd(Window::Close);

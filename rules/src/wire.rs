@@ -3,6 +3,8 @@ use crate::{
     input::Action,
 };
 use serde::{Deserialize, Serialize};
+mod displays;
+pub use displays::*;
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Frame {
     pub epoch: u64,
@@ -26,6 +28,9 @@ impl Order {
         self.position = frame.target.clone();
         true
     }
+    pub fn clear_position(&mut self) {
+        self.position = None;
+    }
     pub fn position(&self) -> Option<&(String, Point)> {
         self.position.as_ref()
     }
@@ -43,8 +48,11 @@ pub fn valid_screens(list: &[Display]) -> bool {
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub enum Packet {
-    Screens(Vec<Display>),
-    Input(Frame),
+    Select(Selection),
+    DisplayResult(DisplayResult),
+    Screens(Catalog),
+    // Client activation revision captured when this route was created.
+    Input(u32, Frame),
     Ping,
     Policy {
         mode: u8,

@@ -9,7 +9,79 @@ from lab import vm_args, answer, check_image, network, budget
 from scenarios import permissions, wait_for, verify_codes
 
 
+class LossTiming(unittest.TestCase):
+    def test_missing_late_or_unordered_is_not_a_pass(self):
+        from scenarios import verify_loss_timing
+        verify_loss_timing(dict(input_ms=0, restore_ms=500))
+        for route, restore in [(None, 300), (0, None), (1, 501), (350, 300), (300, 300), (False, 300)]:
+            with self.assertRaises(AssertionError):
+                verify_loss_timing(dict(input_ms=route, restore_ms=restore))
+
+
 class LabTests(unittest.TestCase):
+    def test_full_gate_checks_modes_before_installing_the_candidate(self):
+        import run
+        import json
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            report = path / "result.json"
+            with patch.object(run, "report_path", return_value=report), \
+                 patch.object(run, "digest", side_effect=lambda file: file.name), \
+                 patch.object(run, "LAB", path), patch.object(run, "install_base"), \
+                 patch.object(run, "graphics_runtime"), patch.object(run, "ports"), \
+                 patch.object(run, "media") as media, patch.object(run, "machine") as vm, \
+                 patch.object(run, "Node", side_effect=lambda n, *_: SimpleNamespace(node=n)), patch.object(run, "pair"), \
+                 patch.object(run, "config_probe", return_value="mismatch"):
+                vm.return_value.__enter__.return_value = (None,) * 4
+                with self.assertRaisesRegex(AssertionError, "Guest driver"):
+                    run.run(True, setup=True, graphics=True, displays=True, package_dir=path)
+                self.assertEqual(media.call_args.args[-1], path)
+                self.assertEqual(json.loads(report.read_text())["status"], "failed")
+
+    def test_slow_boot_budget_is_only_for_vm_greeting(self):
+        from run import Node
+        for qmp, expected in [(None,30),(object(),1800)]:
+            deadlines = []
+            def read(timeout=12):
+                deadlines.append(timeout)
+                return b"SWNODE 10" if len(deadlines)==1 else b"{}"
+            node=Node(10,lambda data:None,read,qmp)
+            node()
+            self.assertEqual(deadlines,[expected,12])
+
+    def test_ccd_result_is_separate_from_input_and_never_a_path(self):
+        from scenarios import config_probe
+        self.assertEqual(config_probe(lambda cmd: {"ccd":"verified"}),"verified")
+        for status in ("inventory","validate","apply","mismatch"):
+            self.assertEqual(config_probe(lambda cmd: {"ccd":status}),status)
+        for value in (None, "unverified", "unexpected text"):
+            with self.assertRaises(AssertionError):
+                config_probe(lambda cmd: {"ccd":value})
+
+    def test_picker_spans_activation_and_reopens_without_paths(self):
+        from scenarios import picker_baseline
+        calls = []
+        def guest(command="state"):
+            calls.append(command)
+            result = {"pick_ok": "accepted", "pick_cancel": "cancelled"}.get(command, "primary")
+            return {"picker": result, "managed": "layout" in calls}
+        picker_baseline(guest)
+        self.assertEqual([c for c in calls if c != "state"],
+                         ["pick", "layout", "pick_cancel", "pick", "pick_ok"])
+        for bad in ("missing", "offscreen", "cancelled", None):
+            with self.subTest(bad=bad), self.assertRaises(AssertionError):
+                picker_baseline(lambda command="state": {"picker": bad, "managed": False})
+        for lost in (3, 4, 5):
+            calls.clear()
+            def drop(command="state"):
+                state = guest(command)
+                if len(calls) == lost:
+                    state["managed"] = False
+                return state
+            with self.subTest(lost=lost), self.assertRaises(AssertionError):
+                picker_baseline(drop)
+
     def test_only_private_point_to_point_ethernet(self):
         a, b = [network(n, (20001, 20002)) for n in (10, 11)]
         self.assertIn("udp=127.0.0.1:20002,localaddr=127.0.0.1:20001", a)

@@ -1,6 +1,6 @@
 param([string]$Directory='dist')
 $ErrorActionPreference='Stop'
-$version='0.1.3'
+$version='0.2.0'
 if (!(Select-String -LiteralPath app/Cargo.toml -SimpleMatch ('version = "'+$version+'"'))) {throw 'Unexpected app version'}
 $kit=Join-Path $Directory "Switchly-$version-test-x64.zip"
 Add-Type -AssemblyName System.IO.Compression.FileSystem

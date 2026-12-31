@@ -59,6 +59,14 @@ fn smoke() -> bool {
     std::env::args().any(|a| a == "--smoke")
 }
 fn main() {
+    if std::env::args_os().nth(1).as_deref()
+        == Some(std::ffi::OsStr::new(switchly::monitors::owner::FLAG))
+    {
+        if switchly::monitors::owner::run().is_err() {
+            std::process::exit(1);
+        }
+        return;
+    }
     velopack::VelopackApp::build()
         .on_before_uninstall_fast_callback(|_| {
             if switchly::remove::installed().is_some() {

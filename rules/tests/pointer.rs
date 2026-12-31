@@ -21,6 +21,36 @@ fn setup() -> Pointer {
     Pointer::new("host", table, (10, 10)).unwrap()
 }
 #[test]
+fn captured_mouse_stays_local_until_release_even_at_the_same_pixel() {
+    let mut p = setup();
+    for _ in 0..3 {
+        assert_eq!(p.motion_if_free((0, 10), false, || false), Effect::Local);
+        assert_eq!(p.target(), ("host", "2", (0, 10)));
+        assert_eq!(p.anchor(), (50, 50));
+    }
+    assert_eq!(p.motion_if_free((0, 10), false, || true), Effect::Enter);
+    assert_eq!(p.target(), ("book", "1", (99, 10)));
+    assert_eq!(p.home(), (0, 10));
+}
+
+#[test]
+fn probe_capture_only_on_entry_not_while_parked() {
+    let mut p = setup();
+    let unexpected = || panic!("queried host capture without attempting entry");
+    assert_eq!(p.motion_if_free((8, 8), false, unexpected), Effect::Local);
+    assert_eq!(p.motion_if_free((0, 8), true, unexpected), Effect::Local);
+    assert_eq!(p.motion((0, 8), false), Effect::Enter);
+    assert_eq!(
+        p.motion_if_free((-10, 0), false, unexpected),
+        Effect::Remote
+    );
+    assert_eq!(
+        p.motion_if_free((20, 0), false, unexpected),
+        Effect::Return((0, 8))
+    );
+}
+
+#[test]
 fn click_after_crossing_and_return() {
     let mut p = setup();
     assert!(!p.remote());
